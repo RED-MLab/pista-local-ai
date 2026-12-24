@@ -1,3 +1,5 @@
+//! Opens the window.
+
 use iced::{Settings, Size, window};
 use pista_local_ai::{app::App, theme};
 
