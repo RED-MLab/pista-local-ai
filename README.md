@@ -2,19 +2,32 @@
 
 A light, native Linux desktop app for chatting with AI models that run on your own computer through [Ollama](https://ollama.com). It is written in Rust with [Iced](https://iced.rs). There is no browser and no web view, and your chats never leave your computer.
 
-![An example chat in Code mode, with groups in the sidebar](docs/screenshot.png)
+![A chat in Code mode with a Python code block and an orange outline around the input](docs/chat.png)
+
+*A chat in Code mode. Your messages are in grey bubbles on the right, replies are plain text on the left, and code has its own box with a copy button. The model, mode and tone are below the input.*
 
 ## What it does
 
 - **Chat:** replies appear word by word, with a Stop button. Tokens per second are shown at the end.
-- **Markdown:** headings, lists, tables and code blocks. Every code block has a copy button.
+- **Opens like any app:** it has an icon in "Show Apps" and starts Ollama by itself.
+- **Models page:** see what fits in your RAM, install models with one click and delete them again.
 - **Groups:** keep related chats together, for example all study chats in "Study". Chats can be renamed, deleted and moved.
-- **Models:** pick any model you have installed. The old model is taken out of RAM before the new one is loaded, and closing the app frees the RAM too.
-- **Modes:** *Normal* is a general assistant, *Code* gives working code with short explanations, and *Education* teaches step by step and checks that you understood.
+- **Modes:** *Normal* is a general assistant, *Code* gives working code with short explanations, and *Education* teaches step by step. The app suggests models that suit the mode.
 - **Tone:** pick one (friendly, formal, concise…) or write your own. A chat keeps its tone from start to end.
-- **Your name:** set it in the settings and the model will use it.
-- **Clear errors:** the app tells you what to do when Ollama is not running, when there is not enough RAM, when a model file is missing or damaged, or when a reply takes too long.
-- **Light:** about 20 MB of RAM when idle and about 40 MB with a very long chat open, so the rest is free for the model.
+- **Your layout:** hide the sidebar, and choose how wide the chat is (Narrow, Medium, Wide or Full) in the settings. Both are remembered.
+- **Your name:** set it in the settings. The app greets you by name and the model uses it.
+- **Clear errors:** the app tells you what to do when Ollama is missing or has stopped, when there is not enough RAM, when a model file is missing or damaged, when a download fails, or when a reply takes too long.
+- **Light:** about 20 MB of RAM when idle, so the rest is free for the model. The old model leaves the RAM before a new one is loaded, and closing the app frees the RAM too.
+
+## What it looks like
+
+![The start page with a greeting, the sidebar with two groups, and the input at the bottom](docs/welcome.png)
+
+*A new chat. The sidebar has the groups Study and Projects, and the app greets you by name.*
+
+![The Models page with a running download, installed models and recommended code models](docs/models.png)
+
+*The Models page on a laptop with 8 GB of RAM. One model is downloading, two are installed, and the list below shows the download size and the RAM for each version.*
 
 ## 1. Install Ollama
 
@@ -29,7 +42,7 @@ You don't have to start Ollama yourself. If it isn't running when you open Local
 You need Rust 1.88 or newer and a C compiler. On Ubuntu or Debian:
 
 ```bash
-sudo apt install build-essential curl git libxkbcommon-x11-0
+sudo apt install build-essential curl git gh libxkbcommon-x11-0
 ```
 
 ```bash
@@ -109,6 +122,7 @@ The list is in [`assets/models.json`](assets/models.json). `download_gb` is the 
 | Enter | Send the message |
 | Shift + Enter | New line |
 | Ctrl + N | New chat |
+| Ctrl + B | Hide or show the sidebar |
 | Escape | Close a menu or dialog |
 
 ## Where things are saved
@@ -116,7 +130,7 @@ The list is in [`assets/models.json`](assets/models.json). `download_gb` is the 
 Everything is stored as JSON in `~/.local/share/local-chat/`:
 
 ```
-settings.json      your name, model, default mode and tones
+settings.json      your name, model, default mode, tones and layout
 groups.json        the groups
 chats/<id>.json    one file for each chat
 ollama.log         what Ollama printed, when the app started it
@@ -158,6 +172,8 @@ cargo clippy --all-targets
 
 - The model remembers about 4,000 tokens of a chat (roughly 3,000 words). This keeps RAM use low. In longer chats it forgets the oldest messages, but you can still read them.
 - Code blocks don't have coloured syntax, and text in messages can't be selected with the mouse. Use the copy buttons.
+- If you installed models before and the Models page doesn't show them, they may belong to Ollama's system service, which has its own folder. Close the app, run `sudo systemctl enable --now ollama`, and open the app again.
+- The RAM numbers are estimates: the size of the model, 5% extra and 0.6 GB for the conversation.
 
 ## Credits
 
