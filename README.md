@@ -22,18 +22,6 @@ A light, native Linux desktop app for chatting with AI models that run on your o
 curl -fsSL https://ollama.com/install.sh | sh
 ```
 
-Then download a model. These are good choices for a laptop with 8 GB of RAM:
-
-| Model | Size | Good for |
-|---|---|---|
-| `llama3.2:1b` | 1.3 GB | fast answers |
-| `llama3.2:3b` | 2.0 GB | better answers |
-| `qwen2.5-coder:3b` | 1.9 GB | programming |
-
-```bash
-ollama pull llama3.2:3b
-```
-
 You don't have to start Ollama yourself. If it isn't running when you open Local Chat, the app starts it in the background and stops it again when you close the app. If Ollama was already running, the app leaves it alone.
 
 ## 2. Install the app
@@ -98,6 +86,22 @@ git pull
 cargo run --release
 ```
 
+## 3. Get your first model
+
+Open the app and click **Models** in the sidebar. It shows how much RAM your computer has and which models fit:
+
+- Models are grouped into **Chat**, **Code** and **Education**.
+- **Recommended** models fit in your RAM and leave at least 3 GB for other apps. **Not recommended** ones are too big, and the app says why.
+- Each model comes in sizes (3B means three billion parameters) and versions. `q4_K_M` is the best choice for most laptops. `q5_K_M` and `q8_0` are a little more exact, but bigger and slower.
+
+Click a version to install it. You can keep chatting while it downloads, or cancel it. Installed models are listed on the same page with a delete button.
+
+When you pick a mode in a chat, the app suggests installed models that suit it, or shows a link to get one.
+
+### Change the list of models
+
+The list is in [`assets/models.json`](assets/models.json). `download_gb` is the size from the model's page on ollama.com, and the app works out the RAM from it. Run `./install.sh` after a change. `cargo test` checks that the numbers make sense.
+
 ## Keys
 
 | Key | What it does |
@@ -127,12 +131,15 @@ src/
   main.rs        opens the window
   app.rs         the state of the app and what changes it
   chat.rs        sending, receiving and switching models
+  catalog.rs     the list of models and what fits in the RAM
+  downloads.rs   installing and deleting models
   ollama.rs      talks to Ollama's REST API, explains errors
   server.rs      starts and stops Ollama
   prompt.rs      modes, tones and the system prompt
   store.rs       saves and loads the JSON files
   theme.rs       colours, fonts and styles
-  view/          sidebar, chat page and dialogs
+  view/          sidebar, chat page, Models page and dialogs
+assets/models.json   the models to choose from
   widget/        smooth scrolling and pop-up menus
 tests/ollama.rs  tests against a fake server that misbehaves on purpose
 ```

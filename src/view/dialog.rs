@@ -3,6 +3,7 @@
 use super::{icon_button, labelled};
 use crate::{
     app::{App, Dialog, Item, Message, Minutes, SETTINGS_NAME},
+    ollama::{Model, bytes, short_name},
     prompt::{Mode, Tone, shorten},
     store::Settings,
     theme::{self, Icon},
@@ -20,6 +21,8 @@ use std::fmt::Display;
 pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
     let content = match dialog {
         Dialog::Delete(item) => delete(app, *item),
+        Dialog::DeleteModel(model) => delete_model(model),
+        Dialog::Quit => quit(),
         Dialog::Settings { settings, new_tone } => edit_settings(settings, new_tone),
     };
     let card = opaque(container(content).padding(24).style(theme::floating));
@@ -91,6 +94,55 @@ fn delete<'a>(app: &'a App, item: Item) -> Element<'a, Message> {
     .spacing(16)
     .width(440)
     .into()
+}
+
+fn question<'a>(
+    heading: &'a str,
+    body: String,
+    cancel: &'a str,
+    go_on: &'a str,
+    message: Message,
+) -> Element<'a, Message> {
+    column![
+        title(heading),
+        text(body).size(14).color(theme::LIGHT),
+        row![
+            space().width(Fill),
+            action(cancel).on_press(Message::CloseDialog),
+            action(go_on).style(theme::danger).on_press(message),
+        ]
+        .spacing(8),
+    ]
+    .spacing(16)
+    .width(440)
+    .into()
+}
+
+fn delete_model(model: &Model) -> Element<'_, Message> {
+    question(
+        "Delete this model?",
+        format!(
+            "{} will be deleted from this computer. This frees {}. Your chats stay, and you can \
+             install the model again later.",
+            short_name(&model.name),
+            bytes(model.size)
+        ),
+        "Cancel",
+        "Delete",
+        Message::DeleteModel(model.name.clone()),
+    )
+}
+
+fn quit<'a>() -> Element<'a, Message> {
+    question(
+        "Stop the download?",
+        "A model is still downloading. If you close the app now, the download stops and may \
+         have to start again."
+            .to_owned(),
+        "Keep downloading",
+        "Close the app",
+        Message::Quit,
+    )
 }
 
 fn edit_settings<'a>(settings: &'a Settings, new_tone: &'a str) -> Element<'a, Message> {

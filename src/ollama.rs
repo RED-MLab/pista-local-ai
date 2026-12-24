@@ -1,9 +1,11 @@
 //! A small client for Ollama's REST API, and clear names for what can go wrong.
 
+use crate::catalog::{self, Ram, ram_needed};
 use iced::futures::{SinkExt, Stream, StreamExt, channel::mpsc};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
+    collections::HashMap,
     fmt,
     future::Future,
     time::{Duration, Instant},
@@ -21,21 +23,47 @@ const QUICK: Duration = Duration::from_secs(10);
 /// Tokens that arrive within this time are drawn together, which saves work.
 const FRAME: Duration = Duration::from_millis(33);
 
+/// How often the progress of a download is shown.
+const PROGRESS: Duration = Duration::from_millis(250);
+
+/// How long a download may be silent. Checking a big file on a slow disk takes a while.
+const PULL_SILENCE: Duration = Duration::from_secs(600);
+
 /// A model from `GET /api/tags`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Model {
     pub name: String,
     /// Size on disk in bytes, which is close to what it needs in RAM.
     #[serde(default)]
     pub size: u64,
+    #[serde(default)]
+    pub details: Details,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Details {
+    quantization_level: String,
+}
+
+impl Model {
+    /// How much it was compressed, for example `Q4_K_M`.
+    pub fn quant(&self) -> &str {
+        &self.details.quantization_level
+    }
+}
+
+/// A short name for a model that is easy to read.
+pub fn short_name(name: &str) -> String {
+    catalog::friendly_name(name).unwrap_or_else(|| {
+        // Models from other sites have long names, like hf.co/someone/model:tag.
+        crate::prompt::shorten(name.rsplit('/').next().unwrap_or(name), 30)
+    })
 }
 
 impl fmt::Display for Model {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Models from other sites have long names, like hf.co/someone/model:tag.
-        let name = self.name.rsplit('/').next().unwrap_or(&self.name);
-        let name = crate::prompt::shorten(name, 30);
-        write!(f, "{name}  ·  {}", bytes(self.size))
+        write!(f, "{}  ·  {}", short_name(&self.name), bytes(self.size))
     }
 }
 
@@ -140,6 +168,43 @@ impl Failure {
         }
     }
 
+    /// Turns an error from a download into a clear message.
+    fn from_pull(model: &str, text: &str) -> Self {
+        let lower = text.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
+        let title = format!("{} could not be downloaded", short_name(model));
+        if has(&["no space left", "disk quota"]) {
+            Failure::other(title, "The disk is full. Free some space, then try again.")
+        } else if has(&["newer version of ollama"]) {
+            Failure::other(
+                title,
+                "It needs a newer Ollama. Update Ollama, then try again.",
+            )
+        } else if has(&["file does not exist", "not found"]) {
+            Failure::other(
+                title,
+                format!("Ollama's library has no model named {model}."),
+            )
+        } else if has(&["permission denied"]) {
+            Failure::other(title, "Ollama may not write to the folder with its models.")
+        } else if has(&[
+            "dial tcp",
+            "no such host",
+            "lookup",
+            "timeout",
+            "connection",
+            "network",
+            "max retries",
+            "forbidden",
+            "tls",
+            "eof",
+        ]) {
+            Failure::other(title, "Check your internet connection, then try again.")
+        } else {
+            Failure::other(title, crate::prompt::shorten(text, 300))
+        }
+    }
+
     /// Turns an error text from Ollama into a clear message.
     fn from_ollama(model: &str, status: u16, text: &str) -> Self {
         let lower = text.to_lowercase();
@@ -166,7 +231,7 @@ impl Failure {
             Failure::new(
                 Problem::ModelMissing,
                 format!("The files for {model} are missing"),
-                format!("Download it again in a terminal with: ollama pull {model}"),
+                "Delete it on the Models page and install it again.",
             )
         } else if has(&[
             "unknown model architecture",
@@ -191,10 +256,7 @@ impl Failure {
             Failure::new(
                 Problem::ModelDamaged,
                 format!("The file for {model} is damaged"),
-                format!(
-                    "Remove it and download it again in a terminal with: \
-                     ollama rm {model} && ollama pull {model}"
-                ),
+                "Delete it on the Models page and install it again.",
             )
         } else if has(&["does not support chat", "does not support generate"]) {
             Failure::other(
@@ -213,6 +275,29 @@ impl Failure {
             )
         }
     }
+}
+
+/// What happens while a model is downloaded.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PullEvent {
+    /// How many bytes are done, of how many. Both are 0 when Ollama doesn't say.
+    Progress {
+        step: String,
+        done: u64,
+        total: u64,
+    },
+    Done,
+    Failed(Failure),
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PullLine {
+    error: Option<String>,
+    status: String,
+    digest: Option<String>,
+    total: u64,
+    completed: u64,
 }
 
 /// What happens while a reply is made, in order.
@@ -352,7 +437,7 @@ impl Client {
 
     async fn load(&self, model: &Model, ignore_ram: bool) -> Result<(), Failure> {
         if !ignore_ram && self.url == DEFAULT_URL {
-            enough_ram(model, free_ram())?;
+            enough_ram(model, Ram::read().map(|r| r.free))?;
         }
         let body = json!({
             "model": model.name,
@@ -373,6 +458,96 @@ impl Client {
             }
         })
         .await
+    }
+
+    /// Downloads a model. Dropping the stream stops the download.
+    pub fn pull(&self, model: String) -> impl Stream<Item = PullEvent> + use<> {
+        let client = self.clone();
+        iced::stream::channel(16, async move |mut out: mpsc::Sender<PullEvent>| {
+            let last = match client.read_pull(&model, &mut out).await {
+                Ok(()) => PullEvent::Done,
+                Err(failure) => PullEvent::Failed(failure),
+            };
+            let _ = out.send(last).await;
+        })
+    }
+
+    async fn read_pull(
+        &self,
+        model: &str,
+        out: &mut mpsc::Sender<PullEvent>,
+    ) -> Result<(), Failure> {
+        let request = self.post("pull", &json!({ "model": model, "stream": true }));
+        let response = tokio::time::timeout(PULL_SILENCE, request)
+            .await
+            .map_err(|_| Failure::stuck())?
+            .map_err(|e| Failure::from_reqwest(&e))?;
+        let mut body = response.bytes_stream();
+        let mut lines = Vec::new();
+        // A model has several parts, and each one reports its own progress.
+        let mut parts: HashMap<String, (u64, u64)> = HashMap::new();
+        let mut last_sent: Option<(Instant, &str)> = None;
+        loop {
+            let part = tokio::time::timeout(PULL_SILENCE, body.next())
+                .await
+                .map_err(|_| Failure::stuck())?
+                .ok_or_else(|| Failure::from_pull(model, "connection closed"))?
+                .map_err(|e| Failure::from_reqwest(&e))?;
+            lines.extend_from_slice(&part);
+            while let Some(end) = lines.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = lines.drain(..=end).collect();
+                if line.trim_ascii().is_empty() {
+                    continue;
+                }
+                let line: PullLine = serde_json::from_slice(&line)
+                    .map_err(|_| Failure::from_pull(model, "Ollama gave an unexpected answer."))?;
+                if let Some(error) = line.error {
+                    return Err(Failure::from_pull(model, &error));
+                }
+                let step = match line.status.as_str() {
+                    "success" => return Ok(()),
+                    "pulling manifest" => "Connecting",
+                    s if s.starts_with("pulling") => "Downloading",
+                    s if s.starts_with("verifying") => "Checking the files",
+                    _ => "Finishing",
+                };
+                if let Some(digest) = line.digest {
+                    // Parts come one after the other, and the last bytes of one are not reported.
+                    if !parts.contains_key(&digest) {
+                        parts.values_mut().for_each(|(done, total)| *done = *total);
+                    }
+                    parts.insert(digest, (line.completed, line.total));
+                }
+                if last_sent.is_some_and(|(t, s)| s == step && t.elapsed() < PROGRESS) {
+                    continue;
+                }
+                last_sent = Some((Instant::now(), step));
+                let _ = out
+                    .send(PullEvent::Progress {
+                        step: step.to_owned(),
+                        done: parts.values().map(|(done, _)| done).sum(),
+                        total: parts.values().map(|(_, total)| total).sum(),
+                    })
+                    .await;
+            }
+        }
+    }
+
+    /// Deletes a model from the disk, and from RAM if it is loaded.
+    pub async fn delete(&self, model: &str) -> Result<(), Failure> {
+        if self.is_loaded(model).await? {
+            self.unload(model).await?;
+        }
+        let request = self
+            .http
+            .delete(format!("{}/api/delete", self.url))
+            .json(&json!({ "model": model }))
+            .send();
+        match within(QUICK, async { check(model, request.await).await.map(drop) }).await {
+            // It is gone already, which is what the user wants.
+            Err(f) if f.problem == Problem::ModelMissing => Ok(()),
+            other => other,
+        }
     }
 
     /// Asks for a reply. Dropping the stream stops the model.
@@ -525,8 +700,7 @@ async fn check(
 
 /// Warns before a model that clearly doesn't fit makes the whole computer freeze.
 fn enough_ram(model: &Model, free: Option<u64>) -> Result<(), Failure> {
-    // The file itself, plus room for the conversation.
-    let needed = model.size + model.size / 20 + 600_000_000;
+    let needed = ram_needed(model.size);
     match free {
         Some(free) if free < needed => Err(Failure::new(
             Problem::RamWarning,
@@ -540,17 +714,6 @@ fn enough_ram(model: &Model, free: Option<u64>) -> Result<(), Failure> {
         )),
         _ => Ok(()),
     }
-}
-
-/// RAM that programs can still use, in bytes.
-fn free_ram() -> Option<u64> {
-    parse_free_ram(&std::fs::read_to_string("/proc/meminfo").ok()?)
-}
-
-fn parse_free_ram(meminfo: &str) -> Option<u64> {
-    let line = meminfo.lines().find(|l| l.starts_with("MemAvailable:"))?;
-    let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kib * 1024)
 }
 
 #[cfg(test)]
@@ -606,11 +769,29 @@ mod tests {
     }
 
     #[test]
+    fn download_errors_are_explained() {
+        let help = |text| Failure::from_pull("llama3.2:3b", text).help;
+        // The first four texts were copied from Ollama.
+        assert!(help("pull model manifest: file does not exist").contains("no model named"));
+        assert!(
+            help("pull model manifest: Get \"https://registry.ollama.ai/v2/\": dial tcp: lookup registry.ollama.ai: no such host")
+                .contains("internet")
+        );
+        assert!(help("write /x/blobs/sha256-1-partial: no space left on device").contains("full"));
+        assert!(
+            help("pull model manifest: 412: this model requires a newer version of Ollama")
+                .contains("Update")
+        );
+        assert_eq!(help("something new"), "something new");
+    }
+
+    #[test]
     fn long_model_names_are_shortened() {
         let name = "hf.co/someone/Llama-3.2-3B-Instruct-GGUF:Q4_K_M".to_owned();
         let shown = Model {
             name,
             size: 2_020_000_000,
+            ..Model::default()
         }
         .to_string();
         assert_eq!(shown, "Llama-3.2-3B-Instruct-GGUF:Q4…  ·  2.0 GB");
@@ -621,16 +802,12 @@ mod tests {
         let model = Model {
             name: "big".into(),
             size: 4_700_000_000,
+            ..Model::default()
         };
         let warning = enough_ram(&model, Some(3_000_000_000)).unwrap_err();
         assert_eq!(warning.problem, Problem::RamWarning);
         assert!(warning.help.contains("5.5 GB") && warning.help.contains("3.0 GB"));
         assert!(enough_ram(&model, Some(6_000_000_000)).is_ok());
         assert!(enough_ram(&model, None).is_ok());
-        assert_eq!(
-            parse_free_ram("MemTotal: 8 kB\nMemAvailable:   1000 kB\n"),
-            Some(1_024_000)
-        );
-        assert!(free_ram().is_some());
     }
 }

@@ -2,6 +2,7 @@
 
 mod chat;
 mod dialog;
+mod models;
 mod sidebar;
 
 use crate::{

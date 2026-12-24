@@ -1,8 +1,10 @@
 //! The state of the app and everything that can change it.
 
 use crate::{
-    chat::{Conversation, INPUT, Job, Models, Notice, Phase, Retry},
-    ollama::{self, Client, Event, Failure, Model},
+    catalog::Ram,
+    chat::{Conversation, INPUT, Job, MESSAGES, Models, Notice, Phase, Retry},
+    downloads::Download,
+    ollama::{self, Client, Event, Failure, Model, PullEvent},
     prompt::{Mode, Tone, shorten},
     server::{self, Server},
     store::{self, Chat, Group, Id, Settings, Store},
@@ -26,6 +28,8 @@ pub enum Page {
     New,
     Chat(Id),
     Group(Id),
+    /// Installing and deleting models.
+    Models,
 }
 
 /// Something in the sidebar that can be renamed or deleted.
@@ -46,6 +50,9 @@ pub struct Draft {
 #[derive(Debug, Clone)]
 pub enum Dialog {
     Delete(Item),
+    DeleteModel(Model),
+    /// A model is still downloading while the user closes the app.
+    Quit,
     Settings {
         settings: Settings,
         /// The tone being written, before it is added.
@@ -102,6 +109,16 @@ pub enum Message {
     OpenLink(String),
 
     PickModel(Model),
+    ShowModels(Mode),
+    Install(String),
+    Pull {
+        number: u64,
+        event: PullEvent,
+    },
+    CancelDownload(u64),
+    AskDeleteModel(Model),
+    DeleteModel(String),
+    ModelDeleted(Result<(), Failure>),
     PickMode(Mode),
     PickTone(ToneChoice),
     FindModels,
@@ -110,13 +127,14 @@ pub enum Message {
         job: u64,
         result: Result<(), (Failure, Retry)>,
     },
-    /// Redraws the seconds while a model loads.
+    /// Redraws the seconds while a model loads, and the free RAM.
     Tick,
 
     Retry,
     DismissNotice,
     Escape,
     CloseWindow(window::Id),
+    Quit,
     Exit,
 }
 
@@ -172,6 +190,11 @@ pub struct App {
     /// A model that this app put into RAM, to be taken out when the app closes.
     pub(crate) used_model: Option<String>,
     pub(crate) job: Option<Job>,
+    pub(crate) downloads: Vec<Download>,
+    /// The models that the Models page shows.
+    pub(crate) category: Mode,
+    /// Read again every few seconds while the Models page is open.
+    pub(crate) ram: Option<Ram>,
     /// How many jobs there have been.
     pub(crate) jobs: u64,
     pub(crate) input: text_editor::Content,
@@ -209,6 +232,9 @@ impl App {
             find_ollama: server::find,
             used_model: None,
             job: None,
+            downloads: Vec::new(),
+            category: loaded.settings.mode,
+            ram: None,
             jobs: 0,
             input: text_editor::Content::new(),
             open_chats: HashMap::new(),
@@ -262,6 +288,9 @@ impl App {
         }
         if self.job.as_ref().is_some_and(|j| j.phase != Phase::Writing) {
             all.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
+        }
+        if self.page == Page::Models {
+            all.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::Tick));
         }
         Subscription::batch(all)
     }
@@ -373,6 +402,9 @@ impl App {
             Message::Stop => self.stop(),
             Message::Reply { job, event } => self.reply(job, event),
             Message::Scrolled(view) => {
+                if !matches!(self.page, Page::Chat(_)) {
+                    return Task::none();
+                }
                 let below =
                     view.content_bounds().height - view.bounds().height - view.absolute_offset().y;
                 let at_end = below < 4.0;
@@ -405,6 +437,18 @@ impl App {
             Message::PickModel(model) => {
                 return Task::batch([self.pick_model(model), operation::focus(INPUT)]);
             }
+            Message::ShowModels(category) => {
+                self.category = category;
+                if self.page != Page::Models {
+                    return self.open(Page::Models);
+                }
+            }
+            Message::Install(tag) => return self.install(tag),
+            Message::Pull { number, event } => return self.pulled(number, event),
+            Message::CancelDownload(number) => self.cancel_download(number),
+            Message::AskDeleteModel(model) => self.dialog = Some(Dialog::DeleteModel(model)),
+            Message::DeleteModel(name) => return self.delete_model(name),
+            Message::ModelDeleted(result) => return self.model_deleted(result),
             Message::PickMode(mode) => {
                 match self.page {
                     Page::Chat(id) => self.change_chat(id, |c| c.mode = mode),
@@ -422,7 +466,11 @@ impl App {
             Message::FindModels => return self.find_models(),
             Message::ModelsFound(result) => self.models_found(result),
             Message::ModelLoaded { job, result } => self.model_loaded(job, result),
-            Message::Tick => {}
+            Message::Tick => {
+                if self.page == Page::Models {
+                    self.ram = Ram::read();
+                }
+            }
 
             Message::Retry => return self.retry(),
             Message::DismissNotice => self.notice = None,
@@ -435,7 +483,13 @@ impl App {
                     return self.update(Message::CloseDialog);
                 }
             }
-            Message::CloseWindow(_) => {
+            Message::CloseWindow(_)
+                if !self.downloads.is_empty() && !matches!(self.dialog, Some(Dialog::Quit)) =>
+            {
+                self.dialog = Some(Dialog::Quit);
+            }
+            Message::CloseWindow(_) | Message::Quit => {
+                self.downloads.clear();
                 self.finish_rename();
                 self.stop();
                 // Models leave the RAM together with an Ollama that this app started.
@@ -477,7 +531,16 @@ impl App {
         self.page = page;
         self.shown = SHOWN;
         self.close_other_chats();
-        Task::batch([operation::focus(INPUT), self.go_to_end()])
+        if page == Page::Models {
+            self.ram = Ram::read();
+        }
+        if matches!(page, Page::Chat(_)) {
+            return Task::batch([operation::focus(INPUT), self.go_to_end()]);
+        }
+        Task::batch([
+            operation::focus(INPUT),
+            operation::snap_to(MESSAGES, scrollable::RelativeOffset::START),
+        ])
     }
 
     /// The group that is on screen, or that the open chat is in.
@@ -486,6 +549,7 @@ impl App {
             Page::New => self.draft.group,
             Page::Chat(id) => self.chat(id)?.group,
             Page::Group(id) => Some(id),
+            Page::Models => None,
         }
     }
 
@@ -543,6 +607,7 @@ impl App {
             Page::New => self.draft.group.is_some() && self.draft.group == group,
             Page::Chat(id) => self.chat(id).is_none(),
             Page::Group(id) => Some(id) == group,
+            Page::Models => false,
         };
         if gone {
             return self.open(Page::New);
@@ -660,6 +725,7 @@ mod tests {
         let model = |name: &str, size| Model {
             name: name.into(),
             size,
+            ..Model::default()
         };
         let _ = app.update(Message::ModelsFound(Ok(vec![
             model("big", 9),
@@ -880,7 +946,7 @@ mod tests {
                 .unwrap()
                 .failure
                 .help
-                .contains("ollama pull")
+                .contains("Models page")
         );
     }
 
@@ -914,6 +980,55 @@ mod tests {
             app.notice.as_ref().unwrap().failure.problem,
             Problem::NotRunning
         );
+    }
+
+    #[test]
+    fn models_are_installed_cancelled_and_deleted() {
+        let (mut app, _) = app();
+        let _ = app.update(Message::ShowModels(Mode::Code));
+        assert_eq!((app.page, app.category), (Page::Models, Mode::Code));
+        assert!(app.ram.is_some());
+
+        let tag = "qwen2.5-coder:1.5b-instruct-q4_K_M".to_owned();
+        let _ = app.update(Message::Install(tag.clone()));
+        let _ = app.update(Message::Install(tag.clone()));
+        assert_eq!(app.downloads.len(), 1, "a second click changes nothing");
+        assert_eq!(app.downloads[0].total, 986_000_000);
+        let number = app.downloads[0].number;
+        let step = |done| PullEvent::Progress {
+            step: "Downloading".into(),
+            done,
+            total: 986_000_000,
+        };
+        let pull = |event| Message::Pull { number, event };
+        let _ = app.update(pull(step(493_000_000)));
+        assert_eq!(app.download(&tag).unwrap().percent(), "50%");
+
+        // Closing the app asks first.
+        let _ = app.update(Message::CloseWindow(window::Id::unique()));
+        assert!(matches!(app.dialog, Some(Dialog::Quit)) && app.downloads.len() == 1);
+        let _ = app.update(Message::CloseDialog);
+
+        // A failure can be tried again, and cancelling ignores late events.
+        let _ = app.update(pull(PullEvent::Failed(Failure::other("Oops", ""))));
+        assert!(app.downloads.is_empty());
+        let _ = app.update(Message::Retry);
+        assert!(app.notice.is_none());
+        let number = app.downloads[0].number;
+        let _ = app.update(Message::CancelDownload(number));
+        let _ = app.update(Message::Pull {
+            number,
+            event: step(1),
+        });
+        assert!(app.downloads.is_empty());
+
+        let model = app.models()[0].clone();
+        let _ = app.update(Message::AskDeleteModel(model.clone()));
+        let _ = app.update(Message::DeleteModel(model.name));
+        assert!(app.dialog.is_none());
+        // The picked model is gone, so another one is picked.
+        let _ = app.update(Message::ModelsFound(Ok(vec![app.models()[0].clone()])));
+        assert_eq!(app.model().unwrap().name, app.models()[0].name);
     }
 
     #[test]

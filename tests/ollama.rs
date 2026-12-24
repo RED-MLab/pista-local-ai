@@ -1,7 +1,7 @@
 //! Tests the client against a tiny fake server that can misbehave on purpose.
 
 use iced::futures::StreamExt;
-use local_chat::ollama::{ChatMessage, Client, Event, Model, Problem};
+use local_chat::ollama::{ChatMessage, Client, Event, Model, Problem, PullEvent};
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -85,6 +85,7 @@ fn model(name: &str) -> Model {
     Model {
         name: name.into(),
         size: 1,
+        ..Model::default()
     }
 }
 
@@ -255,4 +256,91 @@ async fn a_broken_reply_keeps_the_text_so_far() {
 async fn another_program_on_the_port() {
     let (client, _) = serve(|_, _| Reply::Json(200, "<html>hello</html>")).await;
     assert_eq!(client.models().await.unwrap_err().problem, Problem::Other);
+}
+
+async fn pull(client: &Client) -> Vec<PullEvent> {
+    client.pull("m:1b".into()).collect().await
+}
+
+#[tokio::test]
+async fn a_download_reports_its_progress() {
+    let (client, log) = serve(|_, _| {
+        Reply::Parts(
+            vec![
+                b"{\"status\":\"pulling manifest\"}\n",
+                b"{\"status\":\"pulling aa\",\"digest\":\"sha256:aa\",\"total\":100}\n",
+                b"{\"status\":\"pulling aa\",\"digest\":\"sha256:aa\",\"total\":100,\"completed\":97}\n{\"status\":\"pulling bb\",\"digest\":\"sha256:bb\",\"total\":20,\"completed\":20}\n",
+                b"{\"status\":\"verifying sha256 digest\"}\n{\"status\":\"writing manifest\"}\n{\"status\":\"success\"}\n",
+            ],
+            false,
+        )
+    })
+    .await;
+    let events = pull(&client).await;
+    let steps: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            PullEvent::Progress { step, done, total } => Some((step.as_str(), *done, *total)),
+            _ => None,
+        })
+        .collect();
+    let expected = [
+        ("Connecting", 0, 0),
+        ("Downloading", 0, 100),
+        ("Checking the files", 120, 120),
+        ("Finishing", 120, 120),
+    ];
+    assert_eq!(steps, expected);
+    assert_eq!(events.last(), Some(&PullEvent::Done));
+    assert!(log.lock().unwrap()[0].contains("\"model\":\"m:1b\""));
+}
+
+#[tokio::test]
+async fn a_failed_download_says_why() {
+    for (part, expected) in [
+        (
+            &b"{\"error\":\"pull model manifest: file does not exist\"}\n"[..],
+            "no model named",
+        ),
+        (b"{\"status\":\"pulling manifest\"}\n", "internet"),
+    ] {
+        let (client, _) = serve(move |_, _| Reply::Parts(vec![part], false)).await;
+        match pull(&client).await.last() {
+            Some(PullEvent::Failed(f)) => assert!(f.help.contains(expected), "{}", f.help),
+            other => panic!("expected a failure, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_loaded_model_frees_the_ram_first() {
+    let loaded = Arc::new(Mutex::new(true));
+    let (client, log) = serve(move |path, _| match path {
+        "/api/ps" if *loaded.lock().unwrap() => Reply::Json(200, LOADED),
+        "/api/ps" => Reply::Json(200, NONE),
+        "/api/generate" => {
+            *loaded.lock().unwrap() = false;
+            Reply::Json(200, "{}")
+        }
+        _ => Reply::Json(200, ""),
+    })
+    .await;
+    client.delete("m").await.unwrap();
+    let paths: Vec<_> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|l| l.split(' ').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        paths,
+        ["/api/ps", "/api/generate", "/api/ps", "/api/delete"]
+    );
+
+    let (client, _) = serve(|path, _| match path {
+        "/api/ps" => Reply::Json(200, NONE),
+        _ => Reply::Json(404, r#"{"error":"model 'm' not found"}"#),
+    })
+    .await;
+    client.delete("m").await.unwrap();
 }

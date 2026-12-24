@@ -1,0 +1,248 @@
+[
+  {
+    "name": "Llama 3.2",
+    "category": "chat",
+    "about": "Made by Meta for small computers. A good first model for everyday questions.",
+    "sizes": [
+      {
+        "size": "1B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "llama3.2:1b-instruct-q4_K_M", "download_gb": 0.808 },
+          { "quant": "q5_K_M", "tag": "llama3.2:1b-instruct-q5_K_M", "download_gb": 0.912 },
+          { "quant": "q8_0", "tag": "llama3.2:1b-instruct-q8_0", "download_gb": 1.3 }
+        ]
+      },
+      {
+        "size": "3B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "llama3.2:3b-instruct-q4_K_M", "download_gb": 2.0 },
+          { "quant": "q5_K_M", "tag": "llama3.2:3b-instruct-q5_K_M", "download_gb": 2.3 },
+          { "quant": "q8_0", "tag": "llama3.2:3b-instruct-q8_0", "download_gb": 3.4 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Qwen 2.5",
+    "category": "chat",
+    "about": "Strong for its size and good in many languages.",
+    "sizes": [
+      {
+        "size": "3B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "qwen2.5:3b-instruct-q4_K_M", "download_gb": 1.9 },
+          { "quant": "q5_K_M", "tag": "qwen2.5:3b-instruct-q5_K_M", "download_gb": 2.2 },
+          { "quant": "q8_0", "tag": "qwen2.5:3b-instruct-q8_0", "download_gb": 3.3 }
+        ]
+      },
+      {
+        "size": "7B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "qwen2.5:7b-instruct-q4_K_M", "download_gb": 4.7 },
+          { "quant": "q5_K_M", "tag": "qwen2.5:7b-instruct-q5_K_M", "download_gb": 5.4 },
+          { "quant": "q8_0", "tag": "qwen2.5:7b-instruct-q8_0", "download_gb": 8.1 }
+        ]
+      },
+      {
+        "size": "14B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "qwen2.5:14b-instruct-q4_K_M", "download_gb": 9.0 },
+          { "quant": "q5_K_M", "tag": "qwen2.5:14b-instruct-q5_K_M", "download_gb": 11 },
+          { "quant": "q8_0", "tag": "qwen2.5:14b-instruct-q8_0", "download_gb": 16 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Gemma 3",
+    "category": "chat",
+    "about": "Made by Google. Friendly, clear writing.",
+    "sizes": [
+      {
+        "size": "1B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "gemma3:1b-it-q4_K_M", "download_gb": 0.806 },
+          { "quant": "q8_0", "tag": "gemma3:1b-it-q8_0", "download_gb": 1.1 }
+        ]
+      },
+      {
+        "size": "4B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "gemma3:4b-it-q4_K_M", "download_gb": 3.4 },
+          { "quant": "q8_0", "tag": "gemma3:4b-it-q8_0", "download_gb": 5.0 }
+        ]
+      },
+      {
+        "size": "12B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "gemma3:12b-it-q4_K_M", "download_gb": 8.2 },
+          { "quant": "q8_0", "tag": "gemma3:12b-it-q8_0", "download_gb": 13 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Gemma 2",
+    "category": "chat",
+    "about": "The earlier Gemma, still good at short, clear answers.",
+    "sizes": [
+      {
+        "size": "2B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "gemma2:2b-instruct-q4_K_M", "download_gb": 1.7 },
+          { "quant": "q5_K_M", "tag": "gemma2:2b-instruct-q5_K_M", "download_gb": 1.9 },
+          { "quant": "q8_0", "tag": "gemma2:2b-instruct-q8_0", "download_gb": 2.8 }
+        ]
+      },
+      {
+        "size": "9B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "gemma2:9b-instruct-q4_K_M", "download_gb": 5.8 },
+          { "quant": "q5_K_M", "tag": "gemma2:9b-instruct-q5_K_M", "download_gb": 6.6 },
+          { "quant": "q8_0", "tag": "gemma2:9b-instruct-q8_0", "download_gb": 9.8 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Llama 3.1",
+    "category": "chat",
+    "about": "Better answers than Llama 3.2, but needs more RAM.",
+    "sizes": [
+      {
+        "size": "8B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "llama3.1:8b-instruct-q4_K_M", "download_gb": 4.9 },
+          { "quant": "q5_K_M", "tag": "llama3.1:8b-instruct-q5_K_M", "download_gb": 5.7 },
+          { "quant": "q8_0", "tag": "llama3.1:8b-instruct-q8_0", "download_gb": 8.5 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Qwen 2.5 Coder",
+    "category": "code",
+    "about": "The best small models for writing and fixing code.",
+    "sizes": [
+      {
+        "size": "1.5B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "qwen2.5-coder:1.5b-instruct-q4_K_M", "download_gb": 0.986 },
+          { "quant": "q5_K_M", "tag": "qwen2.5-coder:1.5b-instruct-q5_K_M", "download_gb": 1.1 },
+          { "quant": "q8_0", "tag": "qwen2.5-coder:1.5b-instruct-q8_0", "download_gb": 1.6 }
+        ]
+      },
+      {
+        "size": "3B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "qwen2.5-coder:3b-instruct-q4_K_M", "download_gb": 1.9 },
+          { "quant": "q5_K_M", "tag": "qwen2.5-coder:3b-instruct-q5_K_M", "download_gb": 2.2 },
+          { "quant": "q8_0", "tag": "qwen2.5-coder:3b-instruct-q8_0", "download_gb": 3.3 }
+        ]
+      },
+      {
+        "size": "7B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "qwen2.5-coder:7b-instruct-q4_K_M", "download_gb": 4.7 },
+          { "quant": "q5_K_M", "tag": "qwen2.5-coder:7b-instruct-q5_K_M", "download_gb": 5.4 },
+          { "quant": "q8_0", "tag": "qwen2.5-coder:7b-instruct-q8_0", "download_gb": 8.1 }
+        ]
+      },
+      {
+        "size": "14B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "qwen2.5-coder:14b-instruct-q4_K_M", "download_gb": 9.0 },
+          { "quant": "q5_K_M", "tag": "qwen2.5-coder:14b-instruct-q5_K_M", "download_gb": 11 },
+          { "quant": "q8_0", "tag": "qwen2.5-coder:14b-instruct-q8_0", "download_gb": 16 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "DeepSeek Coder",
+    "category": "code",
+    "about": "Knows many programming languages.",
+    "sizes": [
+      {
+        "size": "1.3B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "deepseek-coder:1.3b-instruct-q4_K_M", "download_gb": 0.874 },
+          { "quant": "q5_K_M", "tag": "deepseek-coder:1.3b-instruct-q5_K_M", "download_gb": 1.0 },
+          { "quant": "q8_0", "tag": "deepseek-coder:1.3b-instruct-q8_0", "download_gb": 1.4 }
+        ]
+      },
+      {
+        "size": "6.7B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "deepseek-coder:6.7b-instruct-q4_K_M", "download_gb": 4.1 },
+          { "quant": "q5_K_M", "tag": "deepseek-coder:6.7b-instruct-q5_K_M", "download_gb": 4.8 },
+          { "quant": "q8_0", "tag": "deepseek-coder:6.7b-instruct-q8_0", "download_gb": 7.2 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Phi-4 Mini",
+    "category": "education",
+    "about": "Made by Microsoft. Good at maths and step-by-step reasoning.",
+    "sizes": [
+      {
+        "size": "3.8B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "phi4-mini:3.8b-q4_K_M", "download_gb": 2.5 },
+          { "quant": "q8_0", "tag": "phi4-mini:3.8b-q8_0", "download_gb": 4.1 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Phi-3.5",
+    "category": "education",
+    "about": "A small reasoning model that explains things well.",
+    "sizes": [
+      {
+        "size": "3.8B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "phi3.5:3.8b-mini-instruct-q4_K_M", "download_gb": 2.4 },
+          { "quant": "q5_K_M", "tag": "phi3.5:3.8b-mini-instruct-q5_K_M", "download_gb": 2.8 },
+          { "quant": "q8_0", "tag": "phi3.5:3.8b-mini-instruct-q8_0", "download_gb": 4.1 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "DeepSeek R1",
+    "category": "education",
+    "about": "Thinks out loud before it answers. Slower, but good for hard problems.",
+    "sizes": [
+      {
+        "size": "1.5B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "deepseek-r1:1.5b-qwen-distill-q4_K_M", "download_gb": 1.1 },
+          { "quant": "q8_0", "tag": "deepseek-r1:1.5b-qwen-distill-q8_0", "download_gb": 1.9 }
+        ]
+      },
+      {
+        "size": "7B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "deepseek-r1:7b-qwen-distill-q4_K_M", "download_gb": 4.7 },
+          { "quant": "q8_0", "tag": "deepseek-r1:7b-qwen-distill-q8_0", "download_gb": 8.1 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Phi-4",
+    "category": "education",
+    "about": "Microsoft's bigger reasoning model.",
+    "sizes": [
+      {
+        "size": "14B",
+        "options": [
+          { "quant": "q4_K_M", "tag": "phi4:14b-q4_K_M", "download_gb": 9.1 },
+          { "quant": "q8_0", "tag": "phi4:14b-q8_0", "download_gb": 16 }
+        ]
+      }
+    ]
+  }
+]

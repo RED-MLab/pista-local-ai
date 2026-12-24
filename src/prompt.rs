@@ -8,6 +8,7 @@ use std::fmt;
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     #[default]
+    #[serde(alias = "chat")]
     Normal,
     Code,
     Education,

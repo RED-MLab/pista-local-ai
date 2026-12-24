@@ -97,6 +97,7 @@ pub enum Retry {
     Reply(Id),
     Load { old: Option<String>, new: Model },
     Models,
+    Install(String),
 }
 
 pub struct Notice {
@@ -284,7 +285,7 @@ impl App {
         }
         let id = match self.page {
             Page::Chat(id) => id,
-            Page::New | Page::Group(_) => {
+            Page::New | Page::Group(_) | Page::Models => {
                 let id = store::new_id();
                 self.chats.push(Chat {
                     id,
@@ -326,7 +327,7 @@ impl App {
         match self.models {
             Models::Ready(_) => Failure::other(
                 "No models yet",
-                "Download one in a terminal, for example: ollama pull llama3.2:1b",
+                "Get one on the Models page. The recommended ones fit in your RAM.",
             )
             .into(),
             _ => Notice {
@@ -435,7 +436,7 @@ impl App {
         self.close_other_chats();
     }
 
-    fn fail(&mut self, failure: Failure, retry: Retry) {
+    pub(crate) fn fail(&mut self, failure: Failure, retry: Retry) {
         if failure.problem == Problem::NotRunning {
             self.models = Models::Offline;
         }
@@ -472,6 +473,7 @@ impl App {
             }
             Some(Retry::Load { old, new }) => self.load_model(old, new, ignore_ram),
             Some(Retry::Models) => self.find_models(),
+            Some(Retry::Install(tag)) => self.install(tag),
             _ => Task::none(),
         }
     }
@@ -523,7 +525,7 @@ impl App {
         }
     }
 
-    fn next_job(&mut self) -> u64 {
+    pub(crate) fn next_job(&mut self) -> u64 {
         self.jobs += 1;
         self.jobs
     }

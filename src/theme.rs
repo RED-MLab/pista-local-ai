@@ -6,7 +6,9 @@ use iced::{
     font::Weight,
     overlay::menu,
     theme::Palette,
-    widget::{button, container, pick_list, scrollable, text, text_editor, text_input},
+    widget::{
+        button, container, pick_list, progress_bar, scrollable, text, text_editor, text_input,
+    },
 };
 
 pub const BLACK: Color = Color::from_rgb8(0x0c, 0x0c, 0x0d);
@@ -60,6 +62,9 @@ pub enum Icon {
     Lock = 0xe10b,
     Code = 0xe206,
     Education = 0xe234,
+    Models = 0xe061,
+    Download = 0xe0b2,
+    Sidebar = 0xe12a,
 }
 
 impl Icon {
@@ -253,6 +258,22 @@ pub fn dropdown_arrow() -> pick_list::Handle<Font> {
         line_height: text::LineHeight::default(),
         shaping: text::Shaping::Basic,
     })
+}
+
+/// A thin, light bar.
+pub fn progress(_: &Theme) -> progress_bar::Style {
+    progress_bar::Style {
+        background: LINE.into(),
+        bar: LIGHT.into(),
+        border: no_border(3.0),
+    }
+}
+
+/// Text that can be clicked, underlined in orange when the mouse is over it.
+pub fn link(_: &Theme, status: button::Status) -> button::Style {
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let line = if hovered { ORANGE } else { LINE };
+    button_style(None, if hovered { WHITE } else { LIGHT }, border(line, 9.0))
 }
 
 /// Thin scrollbars that only stand out while they are used.

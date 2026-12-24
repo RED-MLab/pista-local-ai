@@ -3,7 +3,7 @@
 use super::{icon_button, labelled};
 use crate::{
     app::{App, Item, Message, Page, RENAME},
-    prompt::shorten,
+    prompt::{Mode, shorten},
     store::{Chat, Group},
     theme::{self, Icon},
     widget::{popover, smooth},
@@ -17,11 +17,15 @@ const WIDTH: f32 = 264.0;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let new_chat = container(
-        labelled(Icon::Plus, "New chat")
-            .width(Fill)
-            .padding([10, 14])
-            .style(theme::outline)
-            .on_press(Message::NewChat),
+        column![
+            labelled(Icon::Plus, "New chat")
+                .width(Fill)
+                .padding([10, 14])
+                .style(theme::outline)
+                .on_press(Message::NewChat),
+            models_row(app),
+        ]
+        .spacing(8),
     )
     .padding([14, 12]);
 
@@ -76,6 +80,37 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .height(Fill)
         .style(theme::filled(theme::SIDEBAR, 0.0))
         .into()
+}
+
+/// Opens the Models page. It also shows how far a download is.
+fn models_row(app: &App) -> Element<'_, Message> {
+    let progress = app
+        .downloads
+        .first()
+        .map(|d| text(d.percent()).size(12).color(theme::MUTED));
+    let label = row![
+        Icon::Models.size(14.0),
+        text("Models").size(14),
+        space().width(Fill)
+    ]
+    .push(progress)
+    .spacing(9)
+    .align_y(Center);
+    button(label)
+        .width(Fill)
+        .padding([8, 14])
+        .style(theme::sidebar_row(app.page == Page::Models))
+        .on_press(Message::ShowModels(mode_of(app)))
+        .into()
+}
+
+/// The Models page opens with the models for the chat's mode.
+fn mode_of(app: &App) -> Mode {
+    match app.page {
+        Page::Chat(id) => app.chat(id).map_or(app.draft.mode, |c| c.mode),
+        Page::Models => app.category,
+        _ => app.draft.mode,
+    }
 }
 
 fn heading<'a>(label: &'a str) -> Element<'a, Message> {

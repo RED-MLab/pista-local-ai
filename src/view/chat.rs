@@ -3,8 +3,9 @@
 use super::{dialog::dropdown, icon_button, labelled};
 use crate::{
     app::{App, Message, Page, ToneChoice},
+    catalog,
     chat::{INPUT, Job, MESSAGES, Models, Notice, Phase, Retry},
-    ollama::Problem,
+    ollama::{Model, Problem, short_name},
     prompt::{Mode, Tone, shorten},
     store::{self, Id, Role},
     theme::{self, Icon},
@@ -27,6 +28,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Page::New => welcome(app),
         Page::Chat(id) => messages(app, id),
         Page::Group(id) => group(app, id),
+        Page::Models => super::models::view(app),
     };
     // There is always something in the notice's place, so that the input stays the same widget
     // and keeps its focus.
@@ -34,7 +36,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Some(notice) => centered(notice_card(notice, app.copied.as_deref())),
         None => space().into(),
     };
-    column![header(app), body, notice, centered(composer(app))]
+    let composer = match app.page {
+        Page::Models => space().into(),
+        _ => centered(composer(app)),
+    };
+    column![header(app), body, notice, composer]
         .width(Fill)
         .height(Fill)
         .into()
@@ -56,7 +62,7 @@ fn mode_and_tone(app: &App) -> (Mode, &Tone) {
     }
 }
 
-fn mode_icon(mode: Mode) -> Icon {
+pub fn mode_icon(mode: Mode) -> Icon {
     match mode {
         Mode::Normal => Icon::Chat,
         Mode::Code => Icon::Code,
@@ -192,7 +198,7 @@ fn group(app: &App, id: Id) -> Element<'_, Message> {
     scroll(centered(container(list).padding([20, 0])))
 }
 
-fn scroll<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+pub fn scroll<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     smooth(
         scrollable(content)
             .id(MESSAGES)
@@ -295,7 +301,7 @@ fn reply<'a>(
     if let Some(speed) = message.tokens_per_second {
         facts.push(format!("{speed:.1} tokens/s"));
     }
-    facts.extend(message.model.clone());
+    facts.extend(message.model.as_deref().map(short_name));
     facts.extend(message.note.clone());
     let footer = row![
         copy_button(&message.content, viewer.copied),
@@ -320,7 +326,7 @@ fn copy_button<'a>(content: &'a str, copied: Option<&str>) -> Element<'a, Messag
 /// What the model is doing before the first words arrive.
 fn progress(job: &Job) -> Element<'_, Message> {
     let what = match job.phase {
-        Phase::Loading => format!("Loading model {}", job.model.name),
+        Phase::Loading => format!("Loading model {}", short_name(&job.model.name)),
         Phase::Reading => "Reading your message".to_owned(),
         Phase::Thinking => "Thinking".to_owned(),
         Phase::Writing => String::new(),
@@ -551,6 +557,7 @@ fn composer(app: &App) -> Element<'_, Message> {
         .padding(8);
 
     column![stack![input, action], pickers(app)]
+        .push(suggestions(app))
         .spacing(8)
         .padding(iced::padding::bottom(14))
         .into()
@@ -562,7 +569,8 @@ fn pickers(app: &App) -> Element<'_, Message> {
         // The model can't be changed while it works.
         (Some(job), _) if job.phase == Phase::Loading && job.chat.is_none() => {
             let seconds = job.started.elapsed().as_secs();
-            fixed(format!("Loading model {}…  {seconds} s", job.model.name)).into()
+            let name = short_name(&job.model.name);
+            fixed(format!("Loading model {name}…  {seconds} s")).into()
         }
         (Some(job), _) => fixed(job.model.to_string()).into(),
         (None, Models::Unknown) => fixed("Looking for models…".to_owned()).into(),
@@ -575,13 +583,15 @@ fn pickers(app: &App) -> Element<'_, Message> {
         }
         (None, Models::Offline) => fixed("Ollama is not running".to_owned()).into(),
         (None, Models::Ready(models)) if models.is_empty() => {
-            labelled(Icon::ArrowDown, "No models yet. Look again")
+            labelled(Icon::Download, "Get a model")
                 .style(theme::outline)
-                .on_press(Message::FindModels)
+                .on_press(Message::ShowModels(mode))
                 .into()
         }
         (None, Models::Ready(models)) => {
-            dropdown(models.clone(), app.model().cloned(), Message::PickModel)
+            // Models that suit the mode come first.
+            let models = catalog::best_first(models, mode);
+            dropdown(models, app.model().cloned(), Message::PickModel)
                 .placeholder("Choose a model")
                 .on_open(Message::FindModels)
                 .into()
@@ -622,6 +632,39 @@ fn pickers(app: &App) -> Element<'_, Message> {
     .spacing(8)
     .align_y(Center)
     .into()
+}
+
+/// Other models that suit the mode better than the one that is picked.
+fn suggestions(app: &App) -> Option<Element<'_, Message>> {
+    let (mode, _) = mode_and_tone(app);
+    let current = app.model()?;
+    if catalog::category(&current.name) == mode {
+        return None;
+    }
+    let suits = |m: &&Model| catalog::category(&m.name) == mode;
+    let mut line = row![].spacing(8).align_y(Center);
+    let mut found = app.models().iter().filter(suits).take(3).peekable();
+    if found.peek().is_none() {
+        line = line.push(
+            button(text("Get a model for this mode").size(12))
+                .padding([4, 10])
+                .style(theme::link)
+                .on_press(Message::ShowModels(mode)),
+        );
+    } else {
+        let label = format!("Good for {mode}:");
+        line = line.push(text(label).size(12).color(theme::MUTED));
+        for model in found {
+            let pick = Message::PickModel(model.clone());
+            line = line.push(
+                button(text(short_name(&model.name)).size(12))
+                    .padding([4, 10])
+                    .style(theme::link)
+                    .on_press_maybe(app.job.is_none().then_some(pick)),
+            );
+        }
+    }
+    Some(line.into())
 }
 
 /// Looks like a dropdown but can't be opened.
