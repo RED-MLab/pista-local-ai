@@ -1,0 +1,223 @@
+//! Dialogs that cover the page: delete and settings.
+
+use super::{icon_button, labelled};
+use crate::{
+    app::{App, Dialog, Item, Message, Minutes, SETTINGS_NAME},
+    prompt::{Mode, Tone, shorten},
+    store::Settings,
+    theme::{self, Icon},
+    widget::smooth,
+};
+use iced::{
+    Center, Color, Element, Fill, Length,
+    widget::{
+        button, center, column, container, mouse_area, opaque, pick_list, row, scrollable, space,
+        text, text_input,
+    },
+};
+use std::fmt::Display;
+
+pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
+    let content = match dialog {
+        Dialog::Delete(item) => delete(app, *item),
+        Dialog::Settings { settings, new_tone } => edit_settings(settings, new_tone),
+    };
+    let card = opaque(container(content).padding(24).style(theme::floating));
+    opaque(
+        mouse_area(
+            center(card)
+                .padding(24)
+                .style(theme::filled(Color::BLACK.scale_alpha(0.6), 0.0)),
+        )
+        .on_press(Message::CloseDialog),
+    )
+}
+
+fn title<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    text(label).size(18).font(theme::BOLD)
+}
+
+fn action(label: &str) -> button::Button<'_, Message> {
+    button(text(label).size(14))
+        .padding([8, 16])
+        .style(theme::outline)
+}
+
+fn delete<'a>(app: &'a App, item: Item) -> Element<'a, Message> {
+    let name = shorten(app.name(item).unwrap_or_default(), 40);
+    let cancel = action("Cancel").on_press(Message::CloseDialog);
+    let delete = |label, with_chats| {
+        action(label)
+            .style(theme::danger)
+            .on_press(Message::Delete { item, with_chats })
+    };
+    let chats = match item {
+        Item::Chat(_) => 0,
+        Item::Group(id) => app.chats_in(Some(id)).count(),
+    };
+    let (heading, body, buttons) = match item {
+        Item::Chat(_) => (
+            "Delete this chat?",
+            format!("“{name}” will be deleted for good."),
+            row![cancel, delete("Delete", true)],
+        ),
+        Item::Group(_) if chats == 0 => (
+            "Delete this group?",
+            format!("“{name}” has no chats in it."),
+            row![cancel, delete("Delete", false)],
+        ),
+        Item::Group(_) => (
+            "Delete this group?",
+            format!(
+                "“{name}” has {chats} chat{}. You can keep {} in the main list.",
+                if chats == 1 { "" } else { "s" },
+                if chats == 1 { "it" } else { "them" },
+            ),
+            row![
+                cancel,
+                action("Keep the chats").on_press(Message::Delete {
+                    item,
+                    with_chats: false
+                }),
+                delete("Delete everything", true),
+            ],
+        ),
+    };
+    column![
+        title(heading),
+        text(body).size(14).color(theme::LIGHT),
+        row![space().width(Fill), buttons.spacing(8)],
+    ]
+    .spacing(16)
+    .width(440)
+    .into()
+}
+
+fn edit_settings<'a>(settings: &'a Settings, new_tone: &'a str) -> Element<'a, Message> {
+    let header = row![
+        title("Settings"),
+        space().width(Fill),
+        icon_button(Icon::Close).on_press(Message::CloseDialog),
+    ]
+    .align_y(Center);
+
+    let name = text_input("Your name", &settings.name)
+        .id(SETTINGS_NAME)
+        .on_input(Message::SettingsName)
+        .on_submit(Message::SaveSettings)
+        .padding([10, 12])
+        .style(theme::input);
+
+    let tones: Vec<Tone> = Tone::built_in()
+        .chain(settings.custom_tones.iter().cloned())
+        .collect();
+
+    let add = row![
+        text_input("Write your own, like: calm and a little funny", new_tone)
+            .on_input(Message::SettingsNewTone)
+            .on_submit(Message::SettingsAddTone)
+            .padding([10, 12])
+            .style(theme::input),
+        labelled(Icon::Plus, "Add")
+            .style(theme::outline)
+            .on_press_maybe((!new_tone.trim().is_empty()).then_some(Message::SettingsAddTone)),
+    ]
+    .spacing(8)
+    .align_y(Center);
+
+    let mut own = column![].spacing(4);
+    for tone in &settings.custom_tones {
+        own = own.push(
+            container(
+                row![
+                    container(text(&tone.0).size(13).color(theme::LIGHT)).width(Fill),
+                    icon_button(Icon::Trash).on_press(Message::SettingsRemoveTone(tone.clone())),
+                ]
+                .spacing(8)
+                .align_y(Center),
+            )
+            .padding(iced::padding::all(4).left(12))
+            .style(theme::filled(theme::HOVER, 8.0)),
+        );
+    }
+
+    let fields = column![
+        field("Your name", "The model calls you by this name.", name),
+        field(
+            "Tone",
+            "How the model should sound in new chats. A chat keeps its tone.",
+            column![
+                dropdown(tones, Some(settings.tone.clone()), Message::SettingsTone).width(Fill),
+                add,
+                own
+            ]
+            .spacing(8),
+        ),
+        field(
+            "Mode",
+            "What new chats start with.",
+            dropdown(
+                Mode::ALL.to_vec(),
+                Some(settings.mode),
+                Message::SettingsMode
+            )
+            .width(Fill),
+        ),
+        field(
+            "Waiting time",
+            "How long to wait for Ollama before giving up. Big models load slowly.",
+            dropdown(
+                [1, 2, 5, 10, 20].map(Minutes).to_vec(),
+                Some(Minutes(settings.timeout_minutes)),
+                Message::SettingsTimeout,
+            )
+            .width(Fill),
+        ),
+    ]
+    .spacing(20)
+    .padding(iced::padding::right(12));
+
+    let buttons = row![
+        space().width(Fill),
+        action("Cancel").on_press(Message::CloseDialog),
+        action("Save").on_press(Message::SaveSettings),
+    ]
+    .spacing(8);
+
+    column![
+        header,
+        container(smooth(scrollable(fields).style(theme::scrollbar))).height(Length::Shrink),
+        buttons
+    ]
+    .spacing(20)
+    .width(480)
+    .into()
+}
+
+fn field<'a>(
+    label: &'a str,
+    help: &'a str,
+    input: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    column![
+        text(label).size(14).font(theme::BOLD),
+        text(help).size(12).color(theme::MUTED),
+        input.into(),
+    ]
+    .spacing(6)
+    .into()
+}
+
+/// A dropdown in the app's style.
+pub fn dropdown<'a, T: Display + PartialEq + Clone + 'a>(
+    options: Vec<T>,
+    selected: Option<T>,
+    on_select: impl Fn(T) -> Message + 'a,
+) -> pick_list::PickList<'a, T, Vec<T>, T, Message> {
+    pick_list(options, selected, on_select)
+        .text_size(13)
+        .padding([7, 12])
+        .handle(theme::dropdown_arrow())
+        .style(theme::dropdown)
+        .menu_style(theme::dropdown_menu)
+}
