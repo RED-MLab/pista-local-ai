@@ -28,11 +28,13 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Page::Chat(id) => messages(app, id),
         Page::Group(id) => group(app, id),
     };
-    let mut page = column![header(app), body];
-    if let Some(notice) = &app.notice {
-        page = page.push(centered(notice_card(notice)));
-    }
-    page.push(centered(composer(app)))
+    // There is always something in the notice's place, so that the input stays the same widget
+    // and keeps its focus.
+    let notice = match &app.notice {
+        Some(notice) => centered(notice_card(notice)),
+        None => space().into(),
+    };
+    column![header(app), body, notice, centered(composer(app))]
         .width(Fill)
         .height(Fill)
         .into()

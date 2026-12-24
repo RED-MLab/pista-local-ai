@@ -102,11 +102,19 @@ impl Failure {
         )
     }
 
+    fn stuck() -> Self {
+        Failure::new(
+            Problem::TimedOut,
+            "Ollama is not answering",
+            "It is running but may be busy or stuck. Wait a moment and try again, or restart it.",
+        )
+    }
+
     fn from_reqwest(error: &reqwest::Error) -> Self {
         if error.is_connect() {
             Failure::not_running()
         } else if error.is_timeout() {
-            Failure::timed_out(QUICK)
+            Failure::stuck()
         } else {
             Failure::other(
                 "The connection to Ollama was lost",
@@ -474,9 +482,13 @@ async fn within<T>(
     limit: Duration,
     work: impl Future<Output = Result<T, Failure>>,
 ) -> Result<T, Failure> {
-    tokio::time::timeout(limit, work)
-        .await
-        .unwrap_or_else(|_| Err(Failure::timed_out(limit)))
+    tokio::time::timeout(limit, work).await.unwrap_or_else(|_| {
+        Err(if limit == QUICK {
+            Failure::stuck()
+        } else {
+            Failure::timed_out(limit)
+        })
+    })
 }
 
 /// Passes good responses through and explains the others.
@@ -497,13 +509,13 @@ async fn check(
 /// Warns before a model that clearly doesn't fit makes the whole computer freeze.
 fn enough_ram(model: &Model, free: Option<u64>) -> Result<(), Failure> {
     // The file itself, plus room for the conversation.
-    let needed = model.size + model.size / 20 + 300_000_000;
+    let needed = model.size + model.size / 20 + 600_000_000;
     match free {
         Some(free) if free < needed => Err(Failure::new(
             Problem::RamWarning,
             format!("Not enough free RAM for {}", model.name),
             format!(
-                "It needs about {} and {} is free. Close some other apps or pick a smaller \
+                "It needs about {} but only {} is free. Close some other apps or pick a smaller \
                  model. Loading it anyway can make the computer very slow.",
                 bytes(needed),
                 bytes(free)
@@ -547,6 +559,14 @@ mod tests {
             Problem::NotEnoughRam
         );
         assert_eq!(
+            problem(
+                500,
+                "llama-server process has terminated: exit status 1: ggml_aligned_malloc: \
+                 insufficient memory (attempted to allocate 768.00 MB)"
+            ),
+            Problem::NotEnoughRam
+        );
+        assert_eq!(
             problem(404, "model \"m\" not found, try pulling it first"),
             Problem::ModelMissing
         );
@@ -576,7 +596,7 @@ mod tests {
         };
         let warning = enough_ram(&model, Some(3_000_000_000)).unwrap_err();
         assert_eq!(warning.problem, Problem::RamWarning);
-        assert!(warning.help.contains("5.2 GB") && warning.help.contains("3.0 GB"));
+        assert!(warning.help.contains("5.5 GB") && warning.help.contains("3.0 GB"));
         assert!(enough_ram(&model, Some(6_000_000_000)).is_ok());
         assert!(enough_ram(&model, None).is_ok());
         assert_eq!(

@@ -1,7 +1,7 @@
 //! Colours, fonts and widget styles. Orange is only ever used for thin outlines.
 
 use iced::{
-    Background, Border, Color, Font, Shadow, Theme, Vector,
+    Background, Border, Color, Font, Shadow, Theme,
     border::Radius,
     font::Weight,
     overlay::menu,
@@ -123,11 +123,6 @@ pub fn floating(_: &Theme) -> container::Style {
     container::Style {
         background: Some(PANEL.into()),
         border: border(LINE, 12.0),
-        shadow: Shadow {
-            color: Color::BLACK.scale_alpha(0.5),
-            offset: Vector::new(0.0, 4.0),
-            blur_radius: 16.0,
-        },
         ..container::Style::default()
     }
 }
@@ -246,11 +241,7 @@ pub fn dropdown_menu(_: &Theme) -> menu::Style {
         text_color: LIGHT,
         selected_text_color: WHITE,
         selected_background: HOVER.into(),
-        shadow: Shadow {
-            color: Color::BLACK.scale_alpha(0.5),
-            offset: Vector::new(0.0, 4.0),
-            blur_radius: 16.0,
-        },
+        shadow: Shadow::default(),
     }
 }
 
