@@ -1,5 +1,6 @@
 //! What the app looks like.
 
+mod chat;
 mod dialog;
 mod sidebar;
 
@@ -9,12 +10,12 @@ use crate::{
 };
 use iced::{
     Center, Element, Fill,
-    widget::{button, container, row, space, text},
+    widget::{button, container, row, text},
 };
 
 impl App {
     pub fn view(&self) -> Element<'_, Message> {
-        let page = row![sidebar::view(self), space().width(Fill)];
+        let page = row![sidebar::view(self), chat::view(self)];
         iced::widget::stack![page]
             .push(self.dialog.as_ref().map(|d| dialog::view(self, d)))
             .into()

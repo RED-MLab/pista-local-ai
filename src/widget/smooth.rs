@@ -44,7 +44,7 @@ impl State {
         if (self.left.x - step.x).abs() < 0.5 && (self.left.y - step.y).abs() < 0.5 {
             step = self.left;
         }
-        self.left = self.left - step;
+        self.left -= step;
         step
     }
 }
@@ -131,7 +131,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Smooth<'_, Message> {
                 if more.y * state.left.y < 0.0 {
                     state.left = Vector::ZERO;
                 }
-                state.left = state.left + more;
+                state.left += more;
                 shell.capture_event();
                 shell.request_redraw();
                 return;

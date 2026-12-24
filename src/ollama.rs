@@ -78,7 +78,7 @@ impl Failure {
         Failure::new(Problem::Other, title, help)
     }
 
-    fn not_running() -> Self {
+    pub fn not_running() -> Self {
         Failure::new(
             Problem::NotRunning,
             "Ollama is not running",

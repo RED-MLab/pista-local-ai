@@ -1,6 +1,7 @@
 //! A light, native chat app for local Ollama models.
 
 pub mod app;
+pub mod chat;
 pub mod ollama;
 pub mod prompt;
 pub mod store;

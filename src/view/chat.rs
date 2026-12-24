@@ -1,0 +1,606 @@
+//! The main area: messages, the input and the pickers below it.
+
+use super::{dialog::dropdown, icon_button, labelled};
+use crate::{
+    app::{App, Message, Page, ToneChoice},
+    chat::{INPUT, Job, MESSAGES, Models, Notice, Phase, Retry},
+    ollama::Problem,
+    prompt::{Mode, Tone, shorten},
+    store::{self, Id, Role},
+    theme::{self, Icon},
+    widget::smooth,
+};
+use iced::{
+    Center, Element, Fill, Right, Shrink, Theme,
+    keyboard::{Key, key::Named},
+    widget::{
+        button, center, column, container, markdown, rich_text, right, row, scrollable, space,
+        stack, text, text_editor, tooltip,
+    },
+};
+
+/// Lines longer than this are hard to read.
+const WIDTH: f32 = 760.0;
+
+pub fn view(app: &App) -> Element<'_, Message> {
+    let body = match app.page {
+        Page::New => welcome(app),
+        Page::Chat(id) => messages(app, id),
+        Page::Group(id) => group(app, id),
+    };
+    let mut page = column![header(app), body];
+    if let Some(notice) = &app.notice {
+        page = page.push(centered(notice_card(notice)));
+    }
+    page.push(centered(composer(app)))
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+fn centered<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(container(content).max_width(WIDTH))
+        .center_x(Fill)
+        .padding([0, 24])
+        .into()
+}
+
+fn mode_and_tone(app: &App) -> (Mode, &Tone) {
+    match app.page {
+        Page::Chat(id) => app
+            .chat(id)
+            .map_or((app.draft.mode, &app.draft.tone), |c| (c.mode, &c.tone)),
+        _ => (app.draft.mode, &app.draft.tone),
+    }
+}
+
+fn mode_icon(mode: Mode) -> Icon {
+    match mode {
+        Mode::Normal => Icon::Chat,
+        Mode::Code => Icon::Code,
+        Mode::Education => Icon::Education,
+    }
+}
+
+fn chip<'a>(icon: Icon, label: String) -> container::Container<'a, Message> {
+    container(
+        row![icon.size(12.0), text(label).size(12)]
+            .spacing(6)
+            .align_y(Center),
+    )
+    .padding([4, 10])
+    .style(|theme: &Theme| container::Style {
+        text_color: Some(theme::LIGHT),
+        ..theme::outlined(theme::PANEL, theme::LINE, 12.0)(theme)
+    })
+}
+
+/// The chat's name, its mode and its tone.
+fn header(app: &App) -> Element<'_, Message> {
+    let mut line = row![].spacing(8).align_y(Center);
+    if let Page::Chat(id) = app.page
+        && let Some(chat) = app.chat(id)
+    {
+        let title = text(shorten(&chat.title, 60))
+            .size(14)
+            .font(theme::BOLD)
+            .wrapping(text::Wrapping::None);
+        line = line.push(container(title).width(Fill).clip(true));
+        if let Some(group) = chat.group.and_then(|g| app.group(g)) {
+            line = line.push(chip(Icon::Folder, shorten(&group.name, 18)));
+        }
+        line = line
+            .push(chip(mode_icon(chat.mode), chat.mode.to_string()))
+            .push(chip(Icon::Lock, chat.tone.to_string()));
+    }
+    container(line)
+        .padding([0, 20])
+        .center_y(52)
+        .width(Fill)
+        .into()
+}
+
+fn welcome(app: &App) -> Element<'_, Message> {
+    let name = app.settings.name.trim();
+    let hello = if name.is_empty() {
+        "What can I help with?".to_owned()
+    } else {
+        format!("Hi {name}, what can I help with?")
+    };
+    let (mode, _) = mode_and_tone(app);
+    let about = match mode {
+        Mode::Normal => "A general assistant for questions, writing and ideas.",
+        Mode::Code => "Working code with short explanations.",
+        Mode::Education => "A patient tutor that explains things step by step.",
+    };
+    let mut lines = column![
+        text(hello).size(26).font(theme::BOLD).center(),
+        text(about).size(14).color(theme::MUTED).center(),
+    ]
+    .spacing(12)
+    .align_x(Center);
+    if let Some(group) = app.draft.group.and_then(|g| app.group(g)) {
+        lines = lines.push(
+            container(
+                row![
+                    Icon::Folder.size(13.0),
+                    text(format!("In {}", shorten(&group.name, 30))).size(13),
+                    icon_button(Icon::Close)
+                        .width(22)
+                        .height(22)
+                        .on_press(Message::LeaveGroup),
+                ]
+                .spacing(8)
+                .align_y(Center),
+            )
+            .padding(iced::padding::all(4).left(12))
+            .style(theme::outlined(theme::PANEL, theme::LINE, 14.0)),
+        );
+    }
+    center(lines).padding(24).into()
+}
+
+/// A group's own page, with all its chats.
+fn group(app: &App, id: Id) -> Element<'_, Message> {
+    let name = app.group(id).map_or("", |g| g.name.as_str());
+    let chats: Vec<_> = app.chats_in(Some(id)).collect();
+    let count = match chats.len() {
+        0 => "No chats yet. Write a message below to start one here.".to_owned(),
+        1 => "1 chat".to_owned(),
+        n => format!("{n} chats"),
+    };
+    let mut list = column![
+        row![
+            Icon::Folder.size(22.0),
+            text(name).size(24).font(theme::BOLD),
+            space().width(Fill),
+            labelled(Icon::Plus, "New chat")
+                .style(theme::outline)
+                .on_press(Message::NewChat),
+        ]
+        .spacing(12)
+        .align_y(Center),
+        text(count).size(13).color(theme::MUTED),
+        space().height(8),
+    ]
+    .spacing(8);
+    for chat in chats {
+        list = list.push(
+            button(
+                row![
+                    mode_icon(chat.mode).size(14.0).color(theme::MUTED),
+                    container(
+                        text(shorten(&chat.title, 80))
+                            .size(14)
+                            .wrapping(text::Wrapping::None)
+                    )
+                    .width(Fill)
+                    .clip(true),
+                    text(chat.mode.to_string()).size(12).color(theme::MUTED),
+                ]
+                .spacing(12)
+                .align_y(Center),
+            )
+            .width(Fill)
+            .padding([12, 16])
+            .style(theme::outline)
+            .on_press(Message::Open(Page::Chat(chat.id))),
+        );
+    }
+    scroll(centered(container(list).padding([20, 0])))
+}
+
+fn scroll<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+    smooth(
+        scrollable(content)
+            .id(MESSAGES)
+            .on_scroll(Message::Scrolled)
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(8)
+                    .scroller_width(8)
+                    .margin(2),
+            ))
+            .style(theme::scrollbar)
+            .width(Fill)
+            .height(Fill),
+    )
+}
+
+fn messages(app: &App, id: Id) -> Element<'_, Message> {
+    let mut list = column![].spacing(26);
+    let job = app.job.as_ref().filter(|j| j.chat == Some(id));
+    if let Some((_, conversation)) = app.conversation() {
+        let hidden = conversation.messages.len().saturating_sub(app.shown);
+        if hidden > 0 {
+            list = list.push(
+                container(
+                    labelled(Icon::ArrowUp, format!("Show earlier messages ({hidden})"))
+                        .style(theme::outline)
+                        .on_press(Message::ShowEarlier),
+                )
+                .center_x(Fill),
+            );
+        }
+        let all = conversation.messages.iter().zip(&conversation.rendered);
+        let last = conversation.messages.len();
+        for (i, (message, rendered)) in all.enumerate().skip(hidden) {
+            list = list.push(match (message.role, rendered) {
+                (Role::Assistant, Some(content)) => {
+                    let writing = job.is_some() && i + 1 == last;
+                    reply(app, message, content, writing)
+                }
+                _ => question(&message.content),
+            });
+        }
+    }
+    if let Some(job) = job.filter(|j| j.phase != Phase::Writing) {
+        list = list.push(progress(job));
+    }
+    let list = scroll(centered(
+        container(list).padding(iced::padding::vertical(12).bottom(28)),
+    ));
+    if app.at_end {
+        // Always a stack, so that the scroll position survives.
+        return stack![list, space()].into();
+    }
+    let down = icon_button(Icon::ArrowDown)
+        .width(34)
+        .height(34)
+        .style(|t, s| {
+            let mut style = theme::outline(t, s);
+            style.border.radius = 17.0.into();
+            style
+        })
+        .on_press(Message::GoToEnd);
+    stack![
+        list,
+        container(down)
+            .align_bottom(Fill)
+            .center_x(Fill)
+            .padding(iced::padding::bottom(10))
+    ]
+    .into()
+}
+
+fn question(content: &str) -> Element<'_, Message> {
+    let bubble = container(
+        text(content)
+            .size(15)
+            .line_height(1.5)
+            .wrapping(text::Wrapping::WordOrGlyph),
+    )
+    .padding([10, 16])
+    .max_width(WIDTH * 0.8)
+    .style(theme::filled(theme::HOVER, 18.0));
+    right(bubble).into()
+}
+
+fn reply<'a>(
+    app: &'a App,
+    message: &'a store::Message,
+    content: &'a markdown::Content,
+    writing: bool,
+) -> Element<'a, Message> {
+    let viewer = Viewer {
+        copied: app.copied.as_deref(),
+    };
+    let body = markdown::view_with(content.items(), markdown_settings(), &viewer);
+    if writing {
+        return container(body).width(Fill).into();
+    }
+    let mut facts = Vec::new();
+    if let Some(speed) = message.tokens_per_second {
+        facts.push(format!("{speed:.1} tokens/s"));
+    }
+    facts.extend(message.model.clone());
+    facts.extend(message.note.clone());
+    let footer = row![
+        copy_button(&message.content, viewer.copied),
+        text(facts.join("  ·  ")).size(12).color(theme::MUTED),
+    ]
+    .spacing(6)
+    .align_y(Center);
+    column![body, footer].spacing(10).width(Fill).into()
+}
+
+fn copy_button<'a>(content: &'a str, copied: Option<&str>) -> Element<'a, Message> {
+    let icon = if copied == Some(content) {
+        Icon::Check
+    } else {
+        Icon::Copy
+    };
+    icon_button(icon)
+        .on_press_with(move || Message::Copy(content.to_owned()))
+        .into()
+}
+
+/// What the model is doing before the first words arrive.
+fn progress(job: &Job) -> Element<'_, Message> {
+    let what = match job.phase {
+        Phase::Loading => format!("Loading model {}", job.model.name),
+        Phase::Reading => "Reading your message".to_owned(),
+        Phase::Thinking => "Thinking".to_owned(),
+        Phase::Writing => String::new(),
+    };
+    let seconds = job.started.elapsed().as_secs();
+    let label = if seconds > 0 {
+        format!("{what}…  {seconds} s")
+    } else {
+        format!("{what}…")
+    };
+    text(label).size(14).color(theme::MUTED).into()
+}
+
+fn markdown_settings() -> markdown::Settings {
+    let style = markdown::Style {
+        font: theme::UI,
+        inline_code_highlight: markdown::Highlight {
+            background: theme::HOVER.into(),
+            border: iced::border::rounded(5),
+        },
+        inline_code_padding: iced::padding::horizontal(4).vertical(1),
+        inline_code_color: theme::WHITE,
+        inline_code_font: theme::MONO,
+        code_block_font: theme::MONO,
+        link_color: theme::WHITE,
+    };
+    markdown::Settings {
+        h1_size: 24.0.into(),
+        h2_size: 21.0.into(),
+        h3_size: 18.0.into(),
+        h4_size: 16.0.into(),
+        h5_size: 15.0.into(),
+        h6_size: 15.0.into(),
+        code_size: 13.0.into(),
+        spacing: 14.0.into(),
+        ..markdown::Settings::with_text_size(15, style)
+    }
+}
+
+/// Draws replies, with a header and a copy button on code blocks.
+struct Viewer<'a> {
+    copied: Option<&'a str>,
+}
+
+impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
+    fn on_link_click(url: markdown::Uri) -> Message {
+        Message::OpenLink(url)
+    }
+
+    fn paragraph(
+        &self,
+        settings: markdown::Settings,
+        content: &markdown::Text,
+    ) -> Element<'a, Message> {
+        let spans: Vec<_> = content
+            .spans(settings.style)
+            .iter()
+            .cloned()
+            .map(|span| {
+                let is_link = span.link.is_some();
+                span.underline(is_link)
+            })
+            .collect();
+        rich_text(spans)
+            .on_link_click(Self::on_link_click)
+            .size(settings.text_size)
+            .line_height(1.55)
+            .wrapping(text::Wrapping::WordOrGlyph)
+            .into()
+    }
+
+    fn code_block(
+        &self,
+        _settings: markdown::Settings,
+        language: Option<&'a str>,
+        code: &'a str,
+        _lines: &'a [markdown::Text],
+    ) -> Element<'a, Message> {
+        let language = language.filter(|l| !l.is_empty()).unwrap_or("code");
+        let header = row![
+            text(language).size(12).color(theme::MUTED),
+            space().width(Fill),
+            copy_button(code, self.copied),
+        ]
+        .align_y(Center);
+        let body = scrollable(
+            container(
+                text(code.trim_end())
+                    .font(theme::MONO)
+                    .size(13)
+                    .line_height(1.5)
+                    .wrapping(text::Wrapping::None),
+            )
+            .padding(iced::padding::horizontal(14).bottom(18).top(2)),
+        )
+        .direction(scrollable::Direction::Horizontal(
+            scrollable::Scrollbar::new()
+                .width(6)
+                .scroller_width(6)
+                .margin(2),
+        ))
+        .style(theme::scrollbar)
+        .width(Fill);
+        container(column![
+            container(header).padding(iced::padding::left(14).right(6).vertical(4)),
+            body
+        ])
+        .width(Fill)
+        .style(theme::outlined(theme::SIDEBAR, theme::LINE, 12.0))
+        .into()
+    }
+}
+
+fn notice_card(notice: &Notice) -> Element<'_, Message> {
+    let mut buttons = row![].spacing(8).align_y(Center);
+    if let Some(retry) = &notice.retry {
+        let label = match (notice.failure.problem, retry) {
+            (Problem::RamWarning, _) => "Load anyway",
+            _ => "Try again",
+        };
+        buttons = buttons.push(
+            button(text(label).size(13))
+                .padding([7, 12])
+                .style(theme::outline)
+                .on_press(Message::Retry),
+        );
+    }
+    if notice.retry != Some(Retry::Models) {
+        buttons = buttons.push(icon_button(Icon::Close).on_press(Message::DismissNotice));
+    }
+    let words = column![
+        text(&notice.failure.title).size(14).font(theme::BOLD),
+        text(&notice.failure.help)
+            .size(13)
+            .color(theme::LIGHT)
+            .wrapping(text::Wrapping::WordOrGlyph),
+    ]
+    .spacing(4)
+    .width(Fill);
+    container(
+        container(
+            row![Icon::Warning.size(18.0).color(theme::RED), words, buttons]
+                .spacing(14)
+                .align_y(Center),
+        )
+        .padding(iced::padding::all(12).left(16))
+        .width(Fill)
+        .style(theme::outlined(
+            theme::PANEL,
+            theme::RED.scale_alpha(0.5),
+            14.0,
+        )),
+    )
+    .padding(iced::padding::bottom(10))
+    .into()
+}
+
+fn composer(app: &App) -> Element<'_, Message> {
+    let input = text_editor(&app.input)
+        .id(INPUT)
+        .placeholder("Write a message")
+        .on_action(Message::Input)
+        .key_binding(|press| {
+            let enter = press.key == Key::Named(Named::Enter);
+            let focused = matches!(press.status, text_editor::Status::Focused { .. });
+            if enter && focused && !press.modifiers.shift() {
+                Some(text_editor::Binding::Custom(Message::Send))
+            } else {
+                text_editor::Binding::from_key_press(press)
+            }
+        })
+        .size(15)
+        .line_height(1.5)
+        .padding(iced::padding::vertical(14).left(18).right(60))
+        .min_height(24)
+        .max_height(180)
+        .height(Shrink)
+        .wrapping(text::Wrapping::WordOrGlyph)
+        .style(theme::editor);
+
+    let round = |icon: Icon| {
+        button(container(icon.size(16.0)).center(Fill))
+            .padding(0)
+            .width(36)
+            .height(36)
+            .style(theme::send)
+    };
+    let action = if app.job.is_some() {
+        round(Icon::Stop).on_press(Message::Stop)
+    } else {
+        let ready = !app.input.text().trim().is_empty();
+        round(Icon::ArrowUp).on_press_maybe(ready.then_some(Message::Send))
+    };
+    let action = container(action)
+        .align_x(Right)
+        .align_bottom(Fill)
+        .width(Fill)
+        .padding(8);
+
+    column![stack![input, action], pickers(app)]
+        .spacing(8)
+        .padding(iced::padding::bottom(14))
+        .into()
+}
+
+fn pickers(app: &App) -> Element<'_, Message> {
+    let (mode, tone) = mode_and_tone(app);
+    let model: Element<'_, Message> = match (&app.job, &app.models) {
+        // The model can't be changed while it works.
+        (Some(job), _) if job.phase == Phase::Loading && job.chat.is_none() => {
+            let seconds = job.started.elapsed().as_secs();
+            fixed(format!("Loading model {}…  {seconds} s", job.model.name)).into()
+        }
+        (Some(job), _) => fixed(job.model.to_string()).into(),
+        (None, Models::Unknown) => fixed("Looking for models…".to_owned()).into(),
+        (None, Models::Offline) => fixed("Ollama is not running".to_owned()).into(),
+        (None, Models::Ready(models)) if models.is_empty() => {
+            labelled(Icon::ArrowDown, "No models yet. Look again")
+                .style(theme::outline)
+                .on_press(Message::FindModels)
+                .into()
+        }
+        (None, Models::Ready(models)) => {
+            dropdown(models.clone(), app.model().cloned(), Message::PickModel)
+                .placeholder("Choose a model")
+                .on_open(Message::FindModels)
+                .into()
+        }
+    };
+
+    // The tone belongs to the whole chat, so it can only be picked before the first message.
+    let tone: Element<'_, Message> = if matches!(app.page, Page::Chat(_)) {
+        tooltip(
+            fixed_with(Some(Icon::Lock), tone.to_string()),
+            container(text("The tone stays the same for the whole chat").size(12))
+                .padding([6, 10])
+                .style(theme::floating),
+            tooltip::Position::Top,
+        )
+        .gap(4)
+        .into()
+    } else {
+        let mut choices: Vec<_> = Tone::built_in()
+            .chain(app.settings.custom_tones.iter().cloned())
+            .map(ToneChoice::Tone)
+            .collect();
+        choices.push(ToneChoice::WriteOwn);
+        dropdown(
+            choices,
+            Some(ToneChoice::Tone(tone.clone())),
+            Message::PickTone,
+        )
+        .into()
+    };
+
+    row![
+        model,
+        space().width(Fill),
+        dropdown(Mode::ALL.to_vec(), Some(mode), Message::PickMode),
+        tone,
+    ]
+    .spacing(8)
+    .align_y(Center)
+    .into()
+}
+
+/// Looks like a dropdown but can't be opened.
+fn fixed<'a>(label: String) -> container::Container<'a, Message> {
+    fixed_with(None, label)
+}
+
+fn fixed_with<'a>(icon: Option<Icon>, label: String) -> container::Container<'a, Message> {
+    container(
+        row![]
+            .push(icon.map(|i| i.size(12.0)))
+            .push(text(label).size(13))
+            .spacing(7)
+            .align_y(Center),
+    )
+    .padding([7, 12])
+    .style(|theme: &Theme| container::Style {
+        text_color: Some(theme::MUTED),
+        ..theme::outlined(theme::BLACK, theme::LINE, 10.0)(theme)
+    })
+}
