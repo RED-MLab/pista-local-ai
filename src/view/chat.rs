@@ -12,16 +12,13 @@ use crate::{
     widget::smooth,
 };
 use iced::{
-    Center, Element, Fill, Right, Shrink, Theme,
+    Center, Element, Fill, FillPortion, Right, Shrink, Theme,
     keyboard::{Key, key::Named},
     widget::{
-        button, center, column, container, markdown, rich_text, right, row, scrollable, space,
-        stack, text, text_editor, tooltip,
+        button, center, column, container, markdown, rich_text, right, row, rule, scrollable,
+        space, stack, text, text_editor, tooltip,
     },
 };
-
-/// Lines longer than this are hard to read.
-const WIDTH: f32 = 760.0;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let body = match app.page {
@@ -33,12 +30,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
     // There is always something in the notice's place, so that the input stays the same widget
     // and keeps its focus.
     let notice = match &app.notice {
-        Some(notice) => centered(notice_card(notice, app.copied.as_deref())),
+        Some(notice) => centered(app, notice_card(notice, app.copied.as_deref())),
         None => space().into(),
     };
     let composer = match app.page {
         Page::Models => space().into(),
-        _ => centered(composer(app)),
+        _ => centered(app, composer(app)),
     };
     column![header(app), body, notice, composer]
         .width(Fill)
@@ -46,10 +43,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .into()
 }
 
-fn centered<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    container(container(content).max_width(WIDTH))
+/// Puts the content in the middle, as wide as the user likes it.
+fn centered<'a>(app: &App, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(container(content).max_width(app.settings.width.pixels()))
         .center_x(Fill)
-        .padding([0, 24])
+        .padding([0, 28])
         .into()
 }
 
@@ -86,9 +84,16 @@ fn chip<'a>(icon: Icon, label: String) -> container::Container<'a, Message> {
 /// The chat's name, its mode and its tone.
 fn header(app: &App) -> Element<'_, Message> {
     let mut line = row![].spacing(8).align_y(Center);
-    if let Page::Chat(id) = app.page
-        && let Some(chat) = app.chat(id)
-    {
+    if app.settings.sidebar_hidden {
+        line = line
+            .push(super::sidebar::toggle())
+            .push(icon_button(Icon::Plus).on_press(Message::NewChat));
+    }
+    let chat = match app.page {
+        Page::Chat(id) => app.chat(id),
+        _ => None,
+    };
+    if let Some(chat) = chat {
         let title = text(shorten(&chat.title, 60))
             .size(14)
             .font(theme::BOLD)
@@ -101,19 +106,20 @@ fn header(app: &App) -> Element<'_, Message> {
             .push(chip(mode_icon(chat.mode), chat.mode.to_string()))
             .push(chip(Icon::Lock, chat.tone.to_string()));
     }
-    container(line)
-        .padding([0, 20])
-        .center_y(52)
-        .width(Fill)
-        .into()
+    let line = container(line).padding([0, 20]).center_y(51).width(Fill);
+    // The empty pages look calmer without a line.
+    let below: Element<'_, Message> = match chat {
+        Some(_) => rule::horizontal(1).style(theme::divider).into(),
+        None => space().height(1).into(),
+    };
+    column![line, below].into()
 }
 
 fn welcome(app: &App) -> Element<'_, Message> {
     let name = app.settings.name.trim();
-    let hello = if name.is_empty() {
-        "What can I help with?".to_owned()
-    } else {
-        format!("Hi {name}, what can I help with?")
+    let hello = match greeting(local_hour()) {
+        hello if name.is_empty() => hello.to_owned(),
+        hello => format!("{hello}, {}", shorten(name, 30)),
     };
     let (mode, _) = mode_and_tone(app);
     let about = match mode {
@@ -121,8 +127,17 @@ fn welcome(app: &App) -> Element<'_, Message> {
         Mode::Code => "Working code with short explanations.",
         Mode::Education => "A patient tutor that explains things step by step.",
     };
+    let mark = container(mode_icon(mode).size(22.0))
+        .center(52)
+        .style(theme::outlined(theme::SIDEBAR, theme::ORANGE, 16.0));
     let mut lines = column![
-        text(hello).size(26).font(theme::BOLD).center(),
+        mark,
+        space().height(6),
+        text(hello).size(32).font(theme::BOLD).center(),
+        text("What can I help you with?")
+            .size(16)
+            .color(theme::LIGHT)
+            .center(),
         text(about).size(14).color(theme::MUTED).center(),
     ]
     .spacing(12)
@@ -146,6 +161,26 @@ fn welcome(app: &App) -> Element<'_, Message> {
         );
     }
     center(lines).padding(24).into()
+}
+
+fn greeting(hour: u32) -> &'static str {
+    match hour {
+        5..12 => "Good morning",
+        12..18 => "Good afternoon",
+        _ => "Good evening",
+    }
+}
+
+/// The hour on the user's clock.
+fn local_hour() -> u32 {
+    // SAFETY: both pointers are valid, and `localtime_r` only writes to the second one.
+    let hour = unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut local: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&raw const now, &raw mut local);
+        local.tm_hour
+    };
+    hour.unsigned_abs()
 }
 
 /// A group's own page, with all its chats.
@@ -195,7 +230,7 @@ fn group(app: &App, id: Id) -> Element<'_, Message> {
             .on_press(Message::Open(Page::Chat(chat.id))),
         );
     }
-    scroll(centered(container(list).padding([20, 0])))
+    scroll(centered(app, container(list).padding([20, 0])))
 }
 
 pub fn scroll<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
@@ -216,7 +251,7 @@ pub fn scroll<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
 }
 
 fn messages(app: &App, id: Id) -> Element<'_, Message> {
-    let mut list = column![].spacing(26);
+    let mut list = column![].spacing(32);
     let job = app.job.as_ref().filter(|j| j.chat == Some(id));
     if let Some((_, conversation)) = app.conversation() {
         let hidden = conversation.messages.len().saturating_sub(app.shown);
@@ -246,7 +281,8 @@ fn messages(app: &App, id: Id) -> Element<'_, Message> {
         list = list.push(progress(job));
     }
     let list = scroll(centered(
-        container(list).padding(iced::padding::vertical(12).bottom(28)),
+        app,
+        container(list).padding(iced::padding::top(24).bottom(36)),
     ));
     if app.at_end {
         // Always a stack, so that the scroll position survives.
@@ -274,14 +310,18 @@ fn messages(app: &App, id: Id) -> Element<'_, Message> {
 fn question(content: &str) -> Element<'_, Message> {
     let bubble = container(
         text(content)
-            .size(15)
+            .size(16)
             .line_height(1.5)
             .wrapping(text::Wrapping::WordOrGlyph),
     )
-    .padding([10, 16])
-    .max_width(WIDTH * 0.8)
-    .style(theme::filled(theme::HOVER, 18.0));
-    right(bubble).into()
+    .padding([12, 18])
+    .style(theme::filled(theme::HOVER, 20.0));
+    // At most four fifths of the line, on the right.
+    row![
+        space().width(FillPortion(1)),
+        right(bubble).width(FillPortion(4))
+    ]
+    .into()
 }
 
 fn reply<'a>(
@@ -354,15 +394,15 @@ fn markdown_settings() -> markdown::Settings {
         link_color: theme::WHITE,
     };
     markdown::Settings {
-        h1_size: 24.0.into(),
-        h2_size: 21.0.into(),
-        h3_size: 18.0.into(),
-        h4_size: 16.0.into(),
-        h5_size: 15.0.into(),
-        h6_size: 15.0.into(),
-        code_size: 13.0.into(),
-        spacing: 14.0.into(),
-        ..markdown::Settings::with_text_size(15, style)
+        h1_size: 26.0.into(),
+        h2_size: 22.0.into(),
+        h3_size: 19.0.into(),
+        h4_size: 17.0.into(),
+        h5_size: 16.0.into(),
+        h6_size: 16.0.into(),
+        code_size: 14.0.into(),
+        spacing: 16.0.into(),
+        ..markdown::Settings::with_text_size(16, style)
     }
 }
 
@@ -394,7 +434,7 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
         rich_text(spans)
             .on_link_click(Self::on_link_click)
             .size(settings.text_size)
-            .line_height(1.55)
+            .line_height(1.6)
             .wrapping(text::Wrapping::WordOrGlyph)
             .into()
     }
@@ -528,9 +568,9 @@ fn composer(app: &App) -> Element<'_, Message> {
                 text_editor::Binding::from_key_press(press)
             }
         })
-        .size(15)
+        .size(16)
         .line_height(1.5)
-        .padding(iced::padding::vertical(14).left(18).right(60))
+        .padding(iced::padding::vertical(16).left(20).right(62))
         .min_height(24)
         .max_height(180)
         .height(Shrink)
@@ -554,7 +594,7 @@ fn composer(app: &App) -> Element<'_, Message> {
         .align_x(Right)
         .align_bottom(Fill)
         .width(Fill)
-        .padding(8);
+        .padding(10);
 
     column![stack![input, action], pickers(app)]
         .push(suggestions(app))
@@ -592,6 +632,7 @@ fn pickers(app: &App) -> Element<'_, Message> {
             // Models that suit the mode come first.
             let models = catalog::best_first(models, mode);
             dropdown(models, app.model().cloned(), Message::PickModel)
+                .style(theme::picker)
                 .placeholder("Choose a model")
                 .on_open(Message::FindModels)
                 .into()
@@ -620,13 +661,14 @@ fn pickers(app: &App) -> Element<'_, Message> {
             Some(ToneChoice::Tone(tone.clone())),
             Message::PickTone,
         )
+        .style(theme::picker)
         .into()
     };
 
     row![
         model,
         space().width(Fill),
-        dropdown(Mode::ALL.to_vec(), Some(mode), Message::PickMode),
+        dropdown(Mode::ALL.to_vec(), Some(mode), Message::PickMode).style(theme::picker),
         tone,
     ]
     .spacing(8)
@@ -683,13 +725,22 @@ fn fixed_with<'a>(icon: Option<Icon>, label: String) -> container::Container<'a,
     .padding([7, 12])
     .style(|theme: &Theme| container::Style {
         text_color: Some(theme::MUTED),
-        ..theme::outlined(theme::BLACK, theme::LINE, 10.0)(theme)
+        ..theme::outlined(theme::BLACK, theme::HOVER, 10.0)(theme)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_greeting_fits_the_time() {
+        assert_eq!(greeting(8), "Good morning");
+        assert_eq!(greeting(12), "Good afternoon");
+        assert_eq!(greeting(23), "Good evening");
+        assert_eq!(greeting(2), "Good evening");
+        assert!(local_hour() < 24);
+    }
 
     #[test]
     fn code_after_a_bracket_becomes_its_own_word() {

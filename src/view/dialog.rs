@@ -5,7 +5,7 @@ use crate::{
     app::{App, Dialog, Item, Message, Minutes, SETTINGS_NAME},
     ollama::{Model, bytes, short_name},
     prompt::{Mode, Tone, shorten},
-    store::Settings,
+    store::{Settings, Width},
     theme::{self, Icon},
     widget::smooth,
 };
@@ -216,6 +216,19 @@ fn edit_settings<'a>(settings: &'a Settings, new_tone: &'a str) -> Element<'a, M
             .width(Fill),
         ),
         field(
+            "Chat width",
+            "How wide the messages are. Full uses the whole window.",
+            row(Width::ALL.map(|width| {
+                button(text(width.to_string()).size(13).center())
+                    .width(Fill)
+                    .padding([8, 6])
+                    .style(theme::choice(settings.width == width))
+                    .on_press(Message::SettingsWidth(width))
+                    .into()
+            }))
+            .spacing(6),
+        ),
+        field(
             "Waiting time",
             "How long to wait for Ollama before giving up. Big models load slowly.",
             dropdown(
@@ -248,7 +261,8 @@ fn edit_settings<'a>(settings: &'a Settings, new_tone: &'a str) -> Element<'a, M
             ),
             buttons
         ]
-        .spacing(20),
+        .spacing(20)
+        .height(Fill),
     )
     .width(480)
     .max_height(580)

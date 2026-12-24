@@ -7,7 +7,7 @@ use crate::{
     ollama::{self, Client, Event, Failure, Model, PullEvent},
     prompt::{Mode, Tone, shorten},
     server::{self, Server},
-    store::{self, Chat, Group, Id, Settings, Store},
+    store::{self, Chat, Group, Id, Settings, Store, Width},
 };
 use iced::{
     Subscription, Task, keyboard,
@@ -62,6 +62,7 @@ pub enum Dialog {
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    ToggleSidebar,
     NewChat,
     Open(Page),
     LeaveGroup,
@@ -91,6 +92,7 @@ pub enum Message {
     SettingsAddTone,
     SettingsRemoveTone(Tone),
     SettingsTimeout(Minutes),
+    SettingsWidth(Width),
     SaveSettings,
     CloseDialog,
 
@@ -272,6 +274,9 @@ impl App {
                 match key.as_ref() {
                     keyboard::Key::Named(Named::Escape) => Some(Message::Escape),
                     keyboard::Key::Character("n") if modifiers.control() => Some(Message::NewChat),
+                    keyboard::Key::Character("b") if modifiers.control() => {
+                        Some(Message::ToggleSidebar)
+                    }
                     _ => None,
                 }
             }
@@ -297,6 +302,10 @@ impl App {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::ToggleSidebar => {
+                self.settings.sidebar_hidden = !self.settings.sidebar_hidden;
+                self.save_settings();
+            }
             Message::NewChat => {
                 let group = self.current_group();
                 let task = self.open(Page::New);
@@ -355,6 +364,7 @@ impl App {
             Message::SettingsName(name) => self.edit_settings(|s| s.name = name),
             Message::SettingsMode(mode) => self.edit_settings(|s| s.mode = mode),
             Message::SettingsTone(tone) => self.edit_settings(|s| s.tone = tone),
+            Message::SettingsWidth(width) => self.edit_settings(|s| s.width = width),
             Message::SettingsTimeout(Minutes(n)) => {
                 self.edit_settings(|s| s.timeout_minutes = n);
             }
@@ -384,8 +394,9 @@ impl App {
                     settings.name = settings.name.trim().to_owned();
                     self.draft.mode = settings.mode;
                     self.draft.tone = settings.tone.clone();
-                    // The model may have been changed while the dialog was open.
+                    // These may have been changed while the dialog was open.
                     settings.model = self.settings.model.take();
+                    settings.sidebar_hidden = self.settings.sidebar_hidden;
                     self.client.patience = patience(&settings);
                     self.settings = settings;
                     self.save_settings();
@@ -1029,6 +1040,19 @@ mod tests {
         // The picked model is gone, so another one is picked.
         let _ = app.update(Message::ModelsFound(Ok(vec![app.models()[0].clone()])));
         assert_eq!(app.model().unwrap().name, app.models()[0].name);
+    }
+
+    #[test]
+    fn the_layout_is_remembered() {
+        let (mut app, store) = app();
+        let _ = app.update(Message::OpenSettings);
+        let _ = app.update(Message::SettingsWidth(Width::Wide));
+        let _ = app.update(Message::ToggleSidebar);
+        let _ = app.update(Message::SaveSettings);
+        let saved = store.load().settings;
+        assert!(saved.sidebar_hidden, "saving the dialog must not undo it");
+        assert_eq!(saved.width, Width::Wide);
+        assert!(saved.model.is_some());
     }
 
     #[test]

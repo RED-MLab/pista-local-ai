@@ -7,7 +7,7 @@ use iced::{
     overlay::menu,
     theme::Palette,
     widget::{
-        button, container, pick_list, progress_bar, scrollable, text, text_editor, text_input,
+        button, container, pick_list, progress_bar, rule, scrollable, text, text_editor, text_input,
     },
 };
 
@@ -174,6 +174,17 @@ pub fn sidebar_row(selected: bool) -> impl Fn(&Theme, button::Status) -> button:
     }
 }
 
+/// One of a few buttons next to each other. The picked one has a thin orange outline.
+pub fn choice(picked: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let mut style = outline(theme, status);
+        if picked {
+            style.border.color = ORANGE;
+        }
+        style
+    }
+}
+
 /// A normal button with a grey outline.
 pub fn outline(_: &Theme, status: button::Status) -> button::Style {
     match status {
@@ -221,7 +232,7 @@ pub fn editor(_: &Theme, status: text_editor::Status) -> text_editor::Style {
     let focused = matches!(status, text_editor::Status::Focused { .. });
     text_editor::Style {
         background: PANEL.into(),
-        border: border(if focused { ORANGE } else { LINE }, 18.0),
+        border: border(if focused { ORANGE } else { LINE }, 22.0),
         placeholder: MUTED,
         value: WHITE,
         selection: FAINT,
@@ -237,6 +248,16 @@ pub fn dropdown(_: &Theme, status: pick_list::Status) -> pick_list::Style {
         background: if active { HOVER } else { PANEL }.into(),
         border: border(LINE, 10.0),
     }
+}
+
+/// The pickers below the input. They stay in the background until the mouse is over them.
+pub fn picker(theme: &Theme, status: pick_list::Status) -> pick_list::Style {
+    let mut style = dropdown(theme, status);
+    if status == pick_list::Status::Active {
+        style.background = Color::TRANSPARENT.into();
+        style.border.color = HOVER;
+    }
+    style
 }
 
 pub fn dropdown_menu(_: &Theme) -> menu::Style {
@@ -258,6 +279,16 @@ pub fn dropdown_arrow() -> pick_list::Handle<Font> {
         line_height: text::LineHeight::default(),
         shaping: text::Shaping::Basic,
     })
+}
+
+/// A soft line between two areas.
+pub fn divider(_: &Theme) -> rule::Style {
+    rule::Style {
+        color: HOVER,
+        radius: 0.0.into(),
+        fill_mode: rule::FillMode::Full,
+        snap: true,
+    }
 }
 
 /// A thin, light bar.

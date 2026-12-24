@@ -11,12 +11,19 @@ use crate::{
 };
 use iced::{
     Center, Element, Fill,
-    widget::{button, container, row, text},
+    widget::{button, container, row, rule, space, text},
 };
 
 impl App {
     pub fn view(&self) -> Element<'_, Message> {
-        let page = row![sidebar::view(self), chat::view(self)];
+        // Something is always in the sidebar's place, so that the page next to it stays the same
+        // widget and keeps its focus and scroll position.
+        let sidebar: Element<'_, Message> = if self.settings.sidebar_hidden {
+            space().into()
+        } else {
+            row![sidebar::view(self), rule::vertical(1).style(theme::divider)].into()
+        };
+        let page = row![sidebar, chat::view(self)];
         iced::widget::stack![page]
             .push(self.dialog.as_ref().map(|d| dialog::view(self, d)))
             .into()

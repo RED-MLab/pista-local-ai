@@ -10,14 +10,23 @@ use crate::{
 };
 use iced::{
     Center, Element, Fill, Right,
-    widget::{button, column, container, hover, row, scrollable, space, stack, text, text_input},
+    widget::{
+        button, column, container, hover, row, scrollable, space, stack, text, text_input, tooltip,
+    },
 };
 
 const WIDTH: f32 = 264.0;
 
 pub fn view(app: &App) -> Element<'_, Message> {
+    let top = row![
+        container(text("Local Chat").size(15).font(theme::BOLD)).padding(iced::padding::left(14)),
+        space().width(Fill),
+        toggle(),
+    ]
+    .align_y(Center);
     let new_chat = container(
         column![
+            top,
             labelled(Icon::Plus, "New chat")
                 .width(Fill)
                 .padding([10, 14])
@@ -27,7 +36,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         ]
         .spacing(8),
     )
-    .padding([14, 12]);
+    .padding(iced::padding::all(12).bottom(10));
 
     let groups_title = row![
         heading("Groups"),
@@ -80,6 +89,19 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .height(Fill)
         .style(theme::filled(theme::SIDEBAR, 0.0))
         .into()
+}
+
+/// Hides the sidebar or brings it back.
+pub fn toggle<'a>() -> Element<'a, Message> {
+    tooltip(
+        icon_button(Icon::Sidebar).on_press(Message::ToggleSidebar),
+        container(text("Sidebar  ·  Ctrl + B").size(12))
+            .padding([6, 10])
+            .style(theme::floating),
+        tooltip::Position::Bottom,
+    )
+    .gap(4)
+    .into()
 }
 
 /// Opens the Models page. It also shows how far a download is.

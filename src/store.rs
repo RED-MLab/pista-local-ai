@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! ~/.local/share/local-chat/
-//!   settings.json      name, model, default mode and tones
+//!   settings.json      name, model, default mode and tones, layout
 //!   groups.json        the groups in the sidebar
 //!   chats/<id>.json    one file per chat, with its messages
 //!   ollama.log         what Ollama printed, when the app started it
@@ -13,7 +13,7 @@
 use crate::prompt::{Mode, Tone};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
-    fs, io,
+    fmt, fs, io,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -33,6 +33,38 @@ pub struct Settings {
     pub custom_tones: Vec<Tone>,
     /// How long to wait for Ollama before giving up.
     pub timeout_minutes: u64,
+    pub sidebar_hidden: bool,
+    pub width: Width,
+}
+
+/// How wide the column with the messages may become.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Width {
+    Narrow,
+    #[default]
+    Medium,
+    Wide,
+    Full,
+}
+
+impl Width {
+    pub const ALL: [Width; 4] = [Width::Narrow, Width::Medium, Width::Wide, Width::Full];
+
+    pub fn pixels(self) -> f32 {
+        match self {
+            Width::Narrow => 620.0,
+            Width::Medium => 760.0,
+            Width::Wide => 980.0,
+            Width::Full => f32::INFINITY,
+        }
+    }
+}
+
+impl fmt::Display for Width {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, f)
+    }
 }
 
 impl Default for Settings {
@@ -44,6 +76,8 @@ impl Default for Settings {
             tone: Tone::default(),
             custom_tones: Vec::new(),
             timeout_minutes: 5,
+            sidebar_hidden: false,
+            width: Width::default(),
         }
     }
 }
@@ -313,6 +347,8 @@ mod tests {
         let s = store();
         let settings = Settings {
             name: "Sara".into(),
+            sidebar_hidden: true,
+            width: Width::Full,
             model: Some("m:1b".into()),
             custom_tones: vec![Tone("like a pirate".into())],
             ..Settings::default()

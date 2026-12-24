@@ -14,6 +14,7 @@ use iced::{
     Center, Element, Fill,
     widget::{Column, button, column, container, progress_bar, row, space, text},
 };
+use std::path::Path;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let mut page = column![
@@ -161,11 +162,26 @@ fn installed(app: &App) -> Column<'_, Message> {
     match &app.models {
         Models::Unknown | Models::Starting => hint("Starting Ollama…"),
         Models::Offline => hint("Your models are shown here when Ollama is running."),
-        Models::Ready(models) if models.is_empty() => {
-            hint("No models yet. Pick one below, the recommended ones fit in your RAM.")
-        }
+        Models::Ready(models) if models.is_empty() => hint(
+            "No models yet. Pick one below, the recommended ones fit in your RAM.",
+        )
+        .push(hidden_models(app).then(|| {
+            text(
+                "Did you install models before? They may belong to Ollama's system \
+                         service. Close this app, run this in a terminal and open the app again: \
+                         sudo systemctl enable --now ollama",
+            )
+            .size(13)
+            .color(theme::MUTED)
+        })),
         Models::Ready(models) => Column::with_children(models.iter().map(|m| on_disk(app, m))),
     }
+}
+
+/// Ollama's installer can set up a service with its own user and its own folder for models. An
+/// Ollama that this app started doesn't see them.
+fn hidden_models(app: &App) -> bool {
+    app.server.is_some() && Path::new("/usr/share/ollama/.ollama/models").exists()
 }
 
 fn on_disk<'a>(app: &'a App, model: &'a Model) -> Element<'a, Message> {
