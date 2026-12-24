@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Local Chat
+GenericName=AI Chat
+Comment=Chat with AI models that run on this computer
+Exec=local-chat
+Icon=local-chat
+Terminal=false
+Categories=Utility;
+Keywords=AI;chat;ollama;llm;assistant;
+StartupNotify=true
+StartupWMClass=local-chat

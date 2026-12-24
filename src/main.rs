@@ -16,6 +16,11 @@ fn main() -> iced::Result {
         .window(window::Settings {
             size: Size::new(1080.0, 720.0),
             min_size: Some(Size::new(820.0, 520.0)),
+            // The desktop uses this to find the icon in assets/local-chat.desktop.
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: "local-chat".to_owned(),
+                ..Default::default()
+            },
             ..window::Settings::default()
         })
         // The app saves an unfinished reply and frees the RAM before it closes.

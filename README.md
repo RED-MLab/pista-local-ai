@@ -40,36 +40,66 @@ Ollama usually starts by itself after it is installed. If the app says it is not
 ollama serve
 ```
 
-## 2. Build and run
+## 2. Install the app
 
 You need Rust 1.88 or newer and a C compiler. On Ubuntu or Debian:
 
 ```bash
-sudo apt install build-essential git libxkbcommon-x11-0
+sudo apt install build-essential curl git libxkbcommon-x11-0
 ```
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-Get the code and run it:
+Get the code (this repository is private, so sign in first with `gh auth login`):
 
 ```bash
-git clone https://github.com/RED-Mushaf-Ali-Mir/local-chat.git
+gh repo clone RED-Mushaf-Ali-Mir/local-chat
 ```
 
 ```bash
 cd local-chat
 ```
 
+Install it:
+
 ```bash
-cargo run --release
+./install.sh
 ```
 
-The first build takes a few minutes. To start the app later just by typing `local-chat`:
+Now open **Show Apps**, search for **Local Chat** and click it. No terminal is needed any more. If it isn't there yet, log out and in again.
+
+### What the scripts do
+
+`install.sh` builds the app and copies these files into your home folder. It never needs `sudo`. Run it again after every update.
+
+| File | Where it goes |
+|---|---|
+| The app | `~/.local/bin/local-chat` |
+| The entry for "Show Apps" | `~/.local/share/applications/local-chat.desktop` |
+| The icon (256, 512 and SVG) | `~/.local/share/icons/hicolor/` |
+
+`uninstall.sh` removes exactly those files. It keeps your chats, Ollama and your models, and tells you how to delete the chats if you want that too:
 
 ```bash
-cargo install --path .
+./uninstall.sh
+```
+
+### Update to a newer version
+
+```bash
+git pull
+```
+
+```bash
+./install.sh
+```
+
+### Run it without installing
+
+```bash
+cargo run --release
 ```
 
 ## Keys
