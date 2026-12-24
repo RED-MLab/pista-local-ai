@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Builds Pista Local AI and adds it to "Show Apps". Only touches your home folder, so no sudo.
+# Adds Pista Local AI to "Show Apps". Only touches your home folder, so no sudo.
+#
+# In a release download, the finished program is next to this script and is just copied.
+# In the source code, it is built first, which needs Rust.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -8,35 +11,39 @@ if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ]; then
     exit 1
 fi
 
-# Rust may be installed but not yet known to this terminal.
-if ! command -v cargo >/dev/null && [ -f "$HOME/.cargo/env" ]; then
-    # shellcheck source=/dev/null
-    . "$HOME/.cargo/env"
-fi
-if ! command -v cargo >/dev/null; then
-    echo "Rust is not installed. Install it with this command, then run ./install.sh again:" >&2
-    echo "  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh" >&2
-    exit 1
-fi
-if ! command -v cc >/dev/null; then
-    echo "A C compiler is missing. Install it, then run ./install.sh again:" >&2
-    echo "  sudo apt install build-essential" >&2
-    exit 1
-fi
-
 bin="$HOME/.local/bin"
 apps="$HOME/.local/share/applications"
 icons="$HOME/.local/share/icons/hicolor"
 
-echo "Building Pista Local AI. The first time takes a few minutes…"
-cargo build --release --locked
-target="${CARGO_TARGET_DIR:-target}"
+if [ -f pista-local-ai ]; then
+    program=pista-local-ai
+else
+    # Rust may be installed but not yet known to this terminal.
+    if ! command -v cargo >/dev/null && [ -f "$HOME/.cargo/env" ]; then
+        # shellcheck source=/dev/null
+        . "$HOME/.cargo/env"
+    fi
+    if ! command -v cargo >/dev/null; then
+        echo "Rust is not installed. Install it with this command, then run ./install.sh again:" >&2
+        echo "  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh" >&2
+        exit 1
+    fi
+    if ! command -v cc >/dev/null; then
+        echo "A C compiler is missing. Install it, then run ./install.sh again:" >&2
+        echo "  sudo apt install build-essential" >&2
+        exit 1
+    fi
+
+    echo "Building Pista Local AI. The first time takes a few minutes…"
+    cargo build --release --locked
+    program="${CARGO_TARGET_DIR:-target}/release/pista-local-ai"
+fi
 
 echo "Installing…"
 # The app was called Local Chat before. Its entry would open the old version.
 rm -f "$bin/local-chat" "$apps/local-chat.desktop" \
     "$icons"/{256x256,512x512}/apps/local-chat.png "$icons/scalable/apps/local-chat.svg"
-install -Dm755 "$target/release/pista-local-ai" "$bin/pista-local-ai"
+install -Dm755 "$program" "$bin/pista-local-ai"
 install -Dm644 assets/icons/pista-local-ai-256.png "$icons/256x256/apps/pista-local-ai.png"
 install -Dm644 assets/icons/pista-local-ai-512.png "$icons/512x512/apps/pista-local-ai.png"
 install -Dm644 assets/icons/pista-local-ai.svg "$icons/scalable/apps/pista-local-ai.svg"
