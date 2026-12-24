@@ -733,6 +733,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pista-local-ai-app-{}", store::new_id()));
         let store = Store::new(dir);
         let mut app = App::with(store.clone(), "http://localhost:1").0;
+        // The result must not depend on this computer.
+        app.find_ollama = || Some("ollama".into());
         let model = |name: &str, size| Model {
             name: name.into(),
             size,
@@ -974,6 +976,9 @@ mod tests {
         let failure = &app.notice.as_ref().unwrap().failure;
         assert_eq!(failure.problem, Problem::NotInstalled);
         assert!(failure.command.as_ref().unwrap().contains("install.sh"));
+        let _ = app.update(not_running());
+        let failure = &app.notice.as_ref().unwrap().failure;
+        assert_eq!(failure.problem, Problem::NotInstalled, "it stays there");
 
         // Installed: "Try again" starts it.
         app.find_ollama = || Some(server::tests::fake("exec sleep 60").0);

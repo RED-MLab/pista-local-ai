@@ -173,6 +173,7 @@ impl App {
         }
         match &mut self.server {
             Some(server) if !server.ready => server.problem(),
+            _ if (self.find_ollama)().is_none() => Some(Failure::not_installed()),
             _ => Some(failure),
         }
     }
