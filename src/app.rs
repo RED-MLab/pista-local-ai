@@ -229,12 +229,15 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        let keys = keyboard::listen().filter_map(|event| match event {
-            keyboard::Event::KeyPressed { key, modifiers, .. } => match key.as_ref() {
-                keyboard::Key::Named(Named::Escape) => Some(Message::Escape),
-                keyboard::Key::Character("n") if modifiers.control() => Some(Message::NewChat),
-                _ => None,
-            },
+        // This also hears keys that a focused text box used, so Escape always works at once.
+        let keys = iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                match key.as_ref() {
+                    keyboard::Key::Named(Named::Escape) => Some(Message::Escape),
+                    keyboard::Key::Character("n") if modifiers.control() => Some(Message::NewChat),
+                    _ => None,
+                }
+            }
             _ => None,
         });
         let mut all = vec![keys, window::close_requests().map(Message::CloseWindow)];
@@ -341,9 +344,13 @@ impl App {
                     self.client.patience = patience(&settings);
                     self.settings = settings;
                     self.save_settings();
+                    return operation::focus(INPUT);
                 }
             }
-            Message::CloseDialog => self.dialog = None,
+            Message::CloseDialog => {
+                self.dialog = None;
+                return operation::focus(INPUT);
+            }
 
             Message::Input(action) => self.input.perform(action),
             Message::Send => return self.send(),
@@ -379,12 +386,20 @@ impl App {
                 }
             }
 
-            Message::PickModel(model) => return self.pick_model(model),
-            Message::PickMode(mode) => match self.page {
-                Page::Chat(id) => self.change_chat(id, |c| c.mode = mode),
-                _ => self.draft.mode = mode,
-            },
-            Message::PickTone(ToneChoice::Tone(tone)) => self.draft.tone = tone,
+            Message::PickModel(model) => {
+                return Task::batch([self.pick_model(model), operation::focus(INPUT)]);
+            }
+            Message::PickMode(mode) => {
+                match self.page {
+                    Page::Chat(id) => self.change_chat(id, |c| c.mode = mode),
+                    _ => self.draft.mode = mode,
+                }
+                return operation::focus(INPUT);
+            }
+            Message::PickTone(ToneChoice::Tone(tone)) => {
+                self.draft.tone = tone;
+                return operation::focus(INPUT);
+            }
             Message::PickTone(ToneChoice::WriteOwn) => {
                 return self.update(Message::OpenSettings);
             }
@@ -400,8 +415,8 @@ impl App {
                     self.menu = None;
                 } else if self.renaming.is_some() {
                     self.renaming = None;
-                } else {
-                    self.dialog = None;
+                } else if self.dialog.is_some() {
+                    return self.update(Message::CloseDialog);
                 }
             }
             Message::CloseWindow(_) => {
@@ -610,4 +625,248 @@ fn open_link(url: &str) -> io::Result<()> {
     let mut opener = std::process::Command::new("xdg-open").arg(url).spawn()?;
     std::thread::spawn(move || opener.wait());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ollama::Problem, store::Role};
+
+    /// An app with one fake model and its own folder. No tasks run, so Ollama isn't needed.
+    fn app() -> (App, Store) {
+        let dir = std::env::temp_dir().join(format!("local-chat-app-{}", store::new_id()));
+        let store = Store::new(dir);
+        let mut app = App::with(store.clone(), "http://localhost:1").0;
+        let model = |name: &str, size| Model {
+            name: name.into(),
+            size,
+        };
+        let _ = app.update(Message::ModelsFound(Ok(vec![
+            model("big", 9),
+            model("small", 1),
+        ])));
+        (app, store)
+    }
+
+    fn send(app: &mut App, text: &str) -> Id {
+        app.input = text_editor::Content::with_text(text);
+        let _ = app.update(Message::Send);
+        match app.page {
+            Page::Chat(id) => id,
+            page => panic!("no chat was opened: {page:?}"),
+        }
+    }
+
+    fn event(app: &mut App, event: Event) {
+        let job = app.jobs;
+        let _ = app.update(Message::Reply { job, event });
+    }
+
+    fn answer(app: &mut App, text: &str) {
+        event(app, Event::Loaded);
+        event(app, Event::Text(text.into()));
+        event(
+            app,
+            Event::Done {
+                tokens_per_second: Some(7.5),
+                cut_off: false,
+            },
+        );
+    }
+
+    fn new_group(app: &mut App, name: &str) -> Id {
+        let _ = app.update(Message::NewGroup);
+        let _ = app.update(Message::RenameInput(name.into()));
+        let _ = app.update(Message::RenameDone);
+        app.groups.last().unwrap().id
+    }
+
+    #[test]
+    fn a_whole_chat_is_saved() {
+        let (mut app, store) = app();
+        assert_eq!(
+            app.model().unwrap().name,
+            "small",
+            "the smallest is the safest start"
+        );
+        let id = send(&mut app, "  Hello there  ");
+        assert!(app.job.is_some() && app.input.text().trim().is_empty());
+        assert_eq!(
+            store.messages(id).unwrap().len(),
+            1,
+            "saved before the reply"
+        );
+        answer(&mut app, "**Hi**");
+        assert!(app.job.is_none());
+        let messages = store.messages(id).unwrap();
+        assert_eq!(messages[0].content, "Hello there");
+        assert_eq!(messages[1].role, Role::Assistant);
+        assert_eq!(messages[1].tokens_per_second, Some(7.5));
+        assert_eq!(app.title(), "Hello there – Local Chat");
+    }
+
+    #[test]
+    fn chats_stay_in_their_group_until_moved() {
+        let (mut app, store) = app();
+        let study = new_group(&mut app, "Study");
+        let _ = app.update(Message::Open(Page::Group(study)));
+        let first = send(&mut app, "One");
+        answer(&mut app, "ok");
+        let _ = app.update(Message::NewChat);
+        let second = send(&mut app, "Two");
+        answer(&mut app, "ok");
+        assert_eq!(app.chats_in(Some(study)).count(), 2);
+
+        let _ = app.update(Message::Move {
+            chat: first,
+            to: None,
+        });
+        let delete = Message::Delete {
+            item: Item::Group(study),
+            with_chats: false,
+        };
+        let _ = app.update(delete);
+        let loaded = store.load();
+        assert!(loaded.groups.is_empty());
+        assert_eq!(loaded.chats.len(), 2);
+        assert_eq!(
+            store.messages(second).unwrap().len(),
+            2,
+            "moving keeps the messages"
+        );
+
+        let work = new_group(&mut app, "Work");
+        let _ = app.update(Message::Move {
+            chat: first,
+            to: Some(work),
+        });
+        let _ = app.update(Message::Delete {
+            item: Item::Group(work),
+            with_chats: true,
+        });
+        assert_eq!(store.load().chats.len(), 1);
+    }
+
+    #[test]
+    fn the_request_has_the_name_mode_and_tone_and_the_tone_never_changes() {
+        let (mut app, _) = app();
+        let _ = app.update(Message::OpenSettings);
+        let _ = app.update(Message::SettingsName(" Sara ".into()));
+        let _ = app.update(Message::SettingsNewTone("like a pirate".into()));
+        let _ = app.update(Message::SaveSettings);
+        let _ = app.update(Message::PickMode(Mode::Education));
+        let id = send(&mut app, "Hello");
+        answer(&mut app, "Ahoy");
+        let _ = app.update(Message::PickTone(ToneChoice::Tone(Tone("Formal".into()))));
+        let request = app.request(id).unwrap();
+        assert_eq!(request.len(), 3);
+        for part in ["Sara", "patient tutor", "like a pirate"] {
+            assert!(request[0].content.contains(part), "{part} is missing");
+        }
+        let _ = app.update(Message::PickMode(Mode::Code));
+        assert!(app.request(id).unwrap()[0].content.contains("programming"));
+    }
+
+    #[test]
+    fn stop_keeps_the_text_and_ignores_late_events() {
+        let (mut app, store) = app();
+        let id = send(&mut app, "Tell me a story");
+        event(&mut app, Event::Text("Once".into()));
+        let _ = app.update(Message::Stop);
+        event(&mut app, Event::Text(" upon".into()));
+        let reply = store.messages(id).unwrap().pop().unwrap();
+        assert_eq!(
+            (reply.content.as_str(), reply.note.as_deref()),
+            ("Once", Some("Stopped"))
+        );
+    }
+
+    #[test]
+    fn a_failed_reply_can_be_tried_again() {
+        let (mut app, _) = app();
+        let id = send(&mut app, "Hello");
+        event(&mut app, Event::Text("Hal".into()));
+        event(&mut app, Event::Failed(Failure::other("Oops", "")));
+        assert!(app.job.is_none() && app.notice.is_some());
+        let _ = app.update(Message::Retry);
+        assert!(app.job.is_some() && app.notice.is_none());
+        assert_eq!(
+            app.request(id).unwrap().len(),
+            2,
+            "the half reply is not sent"
+        );
+        answer(&mut app, "Hello!");
+        assert_eq!(app.open_chats[&id].messages.len(), 2);
+    }
+
+    #[test]
+    fn replies_go_to_their_own_chat() {
+        let (mut app, store) = app();
+        let first = send(&mut app, "One");
+        answer(&mut app, "1");
+        let _ = app.update(Message::NewChat);
+        let second = send(&mut app, "Two");
+        event(&mut app, Event::Text("2".into()));
+        let _ = app.update(Message::Open(Page::Chat(first)));
+        event(&mut app, Event::Text("2".into()));
+        event(
+            &mut app,
+            Event::Done {
+                tokens_per_second: None,
+                cut_off: false,
+            },
+        );
+        assert_eq!(store.messages(second).unwrap()[1].content, "22");
+        assert_eq!(store.messages(first).unwrap()[1].content, "1");
+        assert_eq!(
+            app.open_chats.len(),
+            1,
+            "only the open chat stays in memory"
+        );
+    }
+
+    #[test]
+    fn deleting_the_chat_that_gets_a_reply_is_safe() {
+        let (mut app, store) = app();
+        let id = send(&mut app, "Hello");
+        event(&mut app, Event::Text("Hi".into()));
+        let _ = app.update(Message::Delete {
+            item: Item::Chat(id),
+            with_chats: true,
+        });
+        event(&mut app, Event::Text("!".into()));
+        assert!(app.job.is_none() && app.chats.is_empty());
+        assert_eq!(app.page, Page::New);
+        assert!(store.load().chats.is_empty());
+    }
+
+    #[test]
+    fn nothing_is_lost_when_ollama_is_away() {
+        let (mut app, _) = app();
+        let _ = app.update(Message::ModelsFound(Err(Failure::not_running())));
+        app.input = text_editor::Content::with_text("Hello");
+        let _ = app.update(Message::Send);
+        assert_eq!(
+            app.notice.as_ref().unwrap().failure.problem,
+            Problem::NotRunning
+        );
+        assert!(app.chats.is_empty() && app.input.text().contains("Hello"));
+        let _ = app.update(Message::ModelsFound(Ok(vec![])));
+        assert!(app.notice.is_none());
+        let _ = app.update(Message::Send);
+        assert!(
+            app.notice
+                .as_ref()
+                .unwrap()
+                .failure
+                .help
+                .contains("ollama pull")
+        );
+    }
+
+    #[test]
+    fn only_web_links_are_opened() {
+        assert!(open_link("file:///etc/passwd").is_err());
+        assert!(open_link("--help").is_err());
+    }
 }

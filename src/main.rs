@@ -15,7 +15,7 @@ fn main() -> iced::Result {
         })
         .window(window::Settings {
             size: Size::new(1080.0, 720.0),
-            min_size: Some(Size::new(720.0, 480.0)),
+            min_size: Some(Size::new(820.0, 520.0)),
             ..window::Settings::default()
         })
         // The app saves an unfinished reply and frees the RAM before it closes.

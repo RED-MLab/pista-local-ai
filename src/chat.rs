@@ -159,12 +159,13 @@ impl App {
                     self.settings.model = Some(smallest.name.clone());
                 }
                 self.models = Models::Ready(models);
-                if self
-                    .notice
-                    .as_ref()
-                    .is_some_and(|n| n.retry == Some(Retry::Models))
-                {
-                    self.notice = None;
+                match &mut self.notice {
+                    Some(notice) if notice.retry == Some(Retry::Models) => self.notice = None,
+                    Some(notice) if notice.failure.problem == Problem::NotRunning => {
+                        notice.failure =
+                            Failure::other("Ollama is running again", "You can try again now.");
+                    }
+                    _ => {}
                 }
             }
             Err(failure) => {
@@ -290,26 +291,9 @@ impl App {
     /// Asks the model to answer the last message of a chat.
     fn ask(&mut self, id: Id, ignore_ram: bool) -> Task<Message> {
         self.notice = None;
-        let (Some(model), Some(chat), Some(conversation)) = (
-            self.model().cloned(),
-            self.chat(id),
-            self.open_chats.get(&id),
-        ) else {
+        let (Some(model), Some(messages)) = (self.model().cloned(), self.request(id)) else {
             return Task::none();
         };
-        let system = ChatMessage {
-            role: "system",
-            content: system_prompt(&self.settings.name, chat.mode, &chat.tone),
-        };
-        let messages = std::iter::once(system)
-            .chain(conversation.messages.iter().map(|m| ChatMessage {
-                role: match m.role {
-                    Role::User => "user",
-                    Role::Assistant => "assistant",
-                },
-                content: m.content.clone(),
-            }))
-            .collect();
         let number = self.next_job();
         let reply = self.client.chat(model.clone(), messages, ignore_ram);
         let (task, handle) =
@@ -324,6 +308,24 @@ impl App {
             _handle: handle.abort_on_drop(),
         });
         task
+    }
+
+    /// What is sent to the model: the system prompt and all messages of the chat.
+    pub(crate) fn request(&self, id: Id) -> Option<Vec<ChatMessage>> {
+        let chat = self.chat(id)?;
+        let system = ChatMessage {
+            role: "system",
+            content: system_prompt(&self.settings.name, chat.mode, &chat.tone),
+        };
+        let messages = self.open_chats.get(&id)?.messages.iter();
+        let messages = messages.map(|m| ChatMessage {
+            role: match m.role {
+                Role::User => "user",
+                Role::Assistant => "assistant",
+            },
+            content: m.content.clone(),
+        });
+        Some(std::iter::once(system).chain(messages).collect())
     }
 
     pub(crate) fn reply(&mut self, number: u64, event: Event) {

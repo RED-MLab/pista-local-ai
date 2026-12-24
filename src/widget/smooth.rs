@@ -12,12 +12,14 @@ use iced::{
     mouse::{self, ScrollDelta},
     window,
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// How far one step of the wheel moves, in pixels.
 const STEP: f32 = 90.0;
 /// How quickly the movement slows down. Higher is snappier.
 const SPEED: f32 = 14.0;
+/// Time between two drawn frames. Without a limit, drawing would use a whole CPU core.
+const FRAME: Duration = Duration::from_millis(16);
 
 pub fn smooth<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     Element::new(Smooth {
@@ -140,7 +142,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Smooth<'_, Message> {
             Event::Window(window::Event::RedrawRequested(now)) => {
                 if state.left == Vector::ZERO {
                     state.last_frame = None;
-                } else {
+                } else if state.last_frame.is_none_or(|last| last < *now) {
                     let seconds = state
                         .last_frame
                         .map_or(1.0 / 60.0, |last| (*now - last).as_secs_f32().min(0.1));
@@ -153,7 +155,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Smooth<'_, Message> {
                         },
                     });
                     pass_on(&moved, shell);
-                    shell.request_redraw();
+                    shell.request_redraw_at(*now + FRAME);
+                } else {
+                    // Iced repeats this event when a message changed the page. The frame was
+                    // already handled, but the next one still has to be asked for.
+                    shell.request_redraw_at(*now + FRAME);
                 }
             }
             _ => {}

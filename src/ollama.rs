@@ -32,7 +32,10 @@ pub struct Model {
 
 impl fmt::Display for Model {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}  ·  {}", self.name, bytes(self.size))
+        // Models from other sites have long names, like hf.co/someone/model:tag.
+        let name = self.name.rsplit('/').next().unwrap_or(&self.name);
+        let name = crate::prompt::shorten(name, 30);
+        write!(f, "{name}  ·  {}", bytes(self.size))
     }
 }
 
@@ -586,6 +589,17 @@ mod tests {
             Problem::ModelDamaged
         );
         assert_eq!(problem(500, "something new"), Problem::Other);
+    }
+
+    #[test]
+    fn long_model_names_are_shortened() {
+        let name = "hf.co/someone/Llama-3.2-3B-Instruct-GGUF:Q4_K_M".to_owned();
+        let shown = Model {
+            name,
+            size: 2_020_000_000,
+        }
+        .to_string();
+        assert_eq!(shown, "Llama-3.2-3B-Instruct-GGUF:Q4…  ·  2.0 GB");
     }
 
     #[test]

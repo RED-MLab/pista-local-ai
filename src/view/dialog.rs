@@ -9,7 +9,7 @@ use crate::{
     widget::smooth,
 };
 use iced::{
-    Center, Color, Element, Fill, Length,
+    Center, Color, Element, Fill,
     widget::{
         button, center, column, container, mouse_area, opaque, pick_list, row, scrollable, space,
         text, text_input,
@@ -184,13 +184,22 @@ fn edit_settings<'a>(settings: &'a Settings, new_tone: &'a str) -> Element<'a, M
     ]
     .spacing(8);
 
-    column![
-        header,
-        container(smooth(scrollable(fields).style(theme::scrollbar))).height(Length::Shrink),
-        buttons
-    ]
-    .spacing(20)
+    // The fields take the space that is left, so the buttons stay visible in a small window.
+    container(
+        column![
+            header,
+            smooth(
+                scrollable(fields)
+                    .style(theme::scrollbar)
+                    .width(Fill)
+                    .height(Fill)
+            ),
+            buttons
+        ]
+        .spacing(20),
+    )
     .width(480)
+    .max_height(580)
     .into()
 }
 
