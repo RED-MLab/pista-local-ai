@@ -1,5 +1,129 @@
-# local-chat
+# Local Chat
 
-A light, native Linux desktop chat app for running local AI models through [Ollama](https://ollama.com). Written in Rust with [Iced](https://iced.rs). No browser and no web view.
+A light, native Linux desktop app for chatting with AI models that run on your own computer through [Ollama](https://ollama.com). It is written in Rust with [Iced](https://iced.rs). There is no browser and no web view, and your chats never leave your computer.
 
-Work in progress.
+![An example chat in Code mode, with groups in the sidebar](docs/screenshot.png)
+
+## What it does
+
+- **Chat:** replies appear word by word, with a Stop button. Tokens per second are shown at the end.
+- **Markdown:** headings, lists, tables and code blocks. Every code block has a copy button.
+- **Groups:** keep related chats together, for example all study chats in "Study". Chats can be renamed, deleted and moved.
+- **Models:** pick any model you have installed. The old model is taken out of RAM before the new one is loaded, and closing the app frees the RAM too.
+- **Modes:** *Normal* is a general assistant, *Code* gives working code with short explanations, and *Education* teaches step by step and checks that you understood.
+- **Tone:** pick one (friendly, formal, concise…) or write your own. A chat keeps its tone from start to end.
+- **Your name:** set it in the settings and the model will use it.
+- **Clear errors:** the app tells you what to do when Ollama is not running, when there is not enough RAM, when a model file is missing or damaged, or when a reply takes too long.
+- **Light:** about 20 MB of RAM when idle and about 40 MB with a very long chat open, so the rest is free for the model.
+
+## 1. Install Ollama
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+```
+
+Then download a model. These are good choices for a laptop with 8 GB of RAM:
+
+| Model | Size | Good for |
+|---|---|---|
+| `llama3.2:1b` | 1.3 GB | fast answers |
+| `llama3.2:3b` | 2.0 GB | better answers |
+| `qwen2.5-coder:3b` | 1.9 GB | programming |
+
+```bash
+ollama pull llama3.2:3b
+```
+
+Ollama usually starts by itself after it is installed. If the app says it is not running, start it with:
+
+```bash
+ollama serve
+```
+
+## 2. Build and run
+
+You need Rust 1.88 or newer and a C compiler. On Ubuntu or Debian:
+
+```bash
+sudo apt install build-essential git libxkbcommon-x11-0
+```
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Get the code and run it:
+
+```bash
+git clone https://github.com/RED-Mushaf-Ali-Mir/local-chat.git
+```
+
+```bash
+cd local-chat
+```
+
+```bash
+cargo run --release
+```
+
+The first build takes a few minutes. To start the app later just by typing `local-chat`:
+
+```bash
+cargo install --path .
+```
+
+## Keys
+
+| Key | What it does |
+|---|---|
+| Enter | Send the message |
+| Shift + Enter | New line |
+| Ctrl + N | New chat |
+| Escape | Close a menu or dialog |
+
+## Where things are saved
+
+Everything is stored as JSON in `~/.local/share/local-chat/`:
+
+```
+settings.json      your name, model, default mode and tones
+groups.json        the groups
+chats/<id>.json    one file for each chat
+```
+
+To back up your chats, copy this folder.
+
+## How the code is organised
+
+```
+src/
+  main.rs        opens the window
+  app.rs         the state of the app and what changes it
+  chat.rs        sending, receiving and switching models
+  ollama.rs      talks to Ollama's REST API, explains errors
+  prompt.rs      modes, tones and the system prompt
+  store.rs       saves and loads the JSON files
+  theme.rs       colours, fonts and styles
+  view/          sidebar, chat page and dialogs
+  widget/        smooth scrolling and pop-up menus
+tests/ollama.rs  tests against a fake server that misbehaves on purpose
+```
+
+Run the checks with:
+
+```bash
+cargo test
+```
+
+```bash
+cargo clippy --all-targets
+```
+
+## Good to know
+
+- The model remembers about 4,000 tokens of a chat (roughly 3,000 words). This keeps RAM use low. In longer chats it forgets the oldest messages, but you can still read them.
+- Code blocks don't have coloured syntax, and text in messages can't be selected with the mouse. Use the copy buttons.
+
+## Credits
+
+Fonts: [Inter](https://rsms.me/inter/), [JetBrains Mono](https://www.jetbrains.com/lp/mono/) and icons from [Lucide](https://lucide.dev). Their licences are in `assets/fonts/`.

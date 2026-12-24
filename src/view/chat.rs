@@ -341,7 +341,7 @@ fn markdown_settings() -> markdown::Settings {
             background: theme::HOVER.into(),
             border: iced::border::rounded(5),
         },
-        inline_code_padding: iced::padding::horizontal(4).vertical(1),
+        inline_code_padding: iced::padding::horizontal(2).vertical(1),
         inline_code_color: theme::WHITE,
         inline_code_font: theme::MONO,
         code_block_font: theme::MONO,
@@ -375,7 +375,7 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
         settings: markdown::Settings,
         content: &markdown::Text,
     ) -> Element<'a, Message> {
-        let spans: Vec<_> = content
+        let mut spans: Vec<_> = content
             .spans(settings.style)
             .iter()
             .cloned()
@@ -384,6 +384,7 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
                 span.underline(is_link)
             })
             .collect();
+        separate_styles(&mut spans);
         rich_text(spans)
             .on_link_click(Self::on_link_click)
             .size(settings.text_size)
@@ -431,6 +432,21 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
         .width(Fill)
         .style(theme::outlined(theme::SIDEBAR, theme::LINE, 12.0))
         .into()
+    }
+}
+
+/// Iced draws a whole word in the font of its first letter, so in "(`code`" the code would get
+/// the font of the bracket. An invisible space in between makes them two words.
+fn separate_styles(spans: &mut [text::Span<'static, markdown::Uri>]) {
+    for i in 1..spans.len() {
+        let (before, after) = spans.split_at_mut(i);
+        let (left, right) = (&mut before[i - 1], &after[0]);
+        let styled = right.font.is_some_and(|f| f != theme::UI) && left.font != right.font;
+        let touching = left.text.ends_with(|c: char| !c.is_whitespace())
+            && right.text.starts_with(|c: char| !c.is_whitespace());
+        if styled && touching {
+            left.text = format!("{}\u{200b}", left.text).into();
+        }
     }
 }
 
@@ -605,4 +621,21 @@ fn fixed_with<'a>(icon: Option<Icon>, label: String) -> container::Container<'a,
         text_color: Some(theme::MUTED),
         ..theme::outlined(theme::BLACK, theme::LINE, 10.0)(theme)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_after_a_bracket_becomes_its_own_word() {
+        let content = markdown::Content::parse("the reverse (`word`), and `x` or **y**, ok");
+        let markdown::Item::Paragraph(text) = &content.items()[0] else {
+            panic!("not a paragraph");
+        };
+        let mut spans = text.spans(markdown_settings().style).to_vec();
+        separate_styles(&mut spans);
+        let all: String = spans.iter().map(|s| s.text.as_ref()).collect();
+        assert_eq!(all, "the reverse (\u{200b}word), and x or y, ok");
+    }
 }
