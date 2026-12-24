@@ -262,8 +262,8 @@ impl App {
         match self.page {
             Page::Chat(id) => self
                 .chat(id)
-                .map_or_else(String::new, |c| format!("{} – Local Chat", c.title)),
-            _ => "Local Chat".to_owned(),
+                .map_or_else(String::new, |c| format!("{} – Pista Local AI", c.title)),
+            _ => "Pista Local AI".to_owned(),
         }
     }
 
@@ -730,7 +730,7 @@ mod tests {
 
     /// An app with one fake model and its own folder. No tasks run, so Ollama isn't needed.
     fn app() -> (App, Store) {
-        let dir = std::env::temp_dir().join(format!("local-chat-app-{}", store::new_id()));
+        let dir = std::env::temp_dir().join(format!("pista-local-ai-app-{}", store::new_id()));
         let store = Store::new(dir);
         let mut app = App::with(store.clone(), "http://localhost:1").0;
         let model = |name: &str, size| Model {
@@ -799,7 +799,7 @@ mod tests {
         assert_eq!(messages[0].content, "Hello there");
         assert_eq!(messages[1].role, Role::Assistant);
         assert_eq!(messages[1].tokens_per_second, Some(7.5));
-        assert_eq!(app.title(), "Hello there – Local Chat");
+        assert_eq!(app.title(), "Hello there – Pista Local AI");
     }
 
     #[test]

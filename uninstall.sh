@@ -2,14 +2,18 @@
 # Removes what install.sh added. Your chats and your models are kept.
 set -euo pipefail
 
-apps="$HOME/.local/share/applications"
-icons="$HOME/.local/share/icons/hicolor"
+data="$HOME/.local/share"
+apps="$data/applications"
+icons="$data/icons/hicolor"
 
-rm -f "$HOME/.local/bin/local-chat" \
-    "$apps/local-chat.desktop" \
-    "$icons/256x256/apps/local-chat.png" \
-    "$icons/512x512/apps/local-chat.png" \
-    "$icons/scalable/apps/local-chat.svg"
+# The app was called local-chat before, so its files go too.
+for name in pista-local-ai local-chat; do
+    rm -f "$HOME/.local/bin/$name" \
+        "$apps/$name.desktop" \
+        "$icons/256x256/apps/$name.png" \
+        "$icons/512x512/apps/$name.png" \
+        "$icons/scalable/apps/$name.svg"
+done
 
 if [ -d "$icons" ]; then
     touch "$icons"
@@ -21,9 +25,11 @@ if [ -d "$apps" ] && command -v update-desktop-database >/dev/null; then
     update-desktop-database -q "$apps" || true
 fi
 
-echo "Local Chat was removed."
-if [ -d "$HOME/.local/share/local-chat" ]; then
-    echo "Your chats are still in ~/.local/share/local-chat. To delete them too:"
-    echo "  rm -r ~/.local/share/local-chat"
-fi
+echo "Pista Local AI was removed."
+for name in pista-local-ai local-chat; do
+    if [ -d "$data/$name" ]; then
+        echo "Your chats are still in ~/.local/share/$name. To delete them too:"
+        echo "  rm -r ~/.local/share/$name"
+    fi
+done
 echo "Ollama and your models were not changed."

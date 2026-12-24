@@ -1,7 +1,7 @@
 //! Tests the client against a tiny fake server that can misbehave on purpose.
 
 use iced::futures::StreamExt;
-use local_chat::ollama::{ChatMessage, Client, Event, Model, Problem, PullEvent};
+use pista_local_ai::ollama::{ChatMessage, Client, Event, Model, Problem, PullEvent};
 use std::{
     sync::{Arc, Mutex},
     time::Duration,

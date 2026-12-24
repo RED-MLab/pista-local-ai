@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Local Chat and adds it to "Show Apps". Only touches your home folder, so no sudo.
+# Builds Pista Local AI and adds it to "Show Apps". Only touches your home folder, so no sudo.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -28,24 +28,27 @@ bin="$HOME/.local/bin"
 apps="$HOME/.local/share/applications"
 icons="$HOME/.local/share/icons/hicolor"
 
-echo "Building Local Chat. The first time takes a few minutes…"
+echo "Building Pista Local AI. The first time takes a few minutes…"
 cargo build --release --locked
 target="${CARGO_TARGET_DIR:-target}"
 
 echo "Installing…"
-install -Dm755 "$target/release/local-chat" "$bin/local-chat"
-install -Dm644 assets/icons/local-chat-256.png "$icons/256x256/apps/local-chat.png"
-install -Dm644 assets/icons/local-chat-512.png "$icons/512x512/apps/local-chat.png"
-install -Dm644 assets/icons/local-chat.svg "$icons/scalable/apps/local-chat.svg"
+# The app was called Local Chat before. Its entry would open the old version.
+rm -f "$bin/local-chat" "$apps/local-chat.desktop" \
+    "$icons"/{256x256,512x512}/apps/local-chat.png "$icons/scalable/apps/local-chat.svg"
+install -Dm755 "$target/release/pista-local-ai" "$bin/pista-local-ai"
+install -Dm644 assets/icons/pista-local-ai-256.png "$icons/256x256/apps/pista-local-ai.png"
+install -Dm644 assets/icons/pista-local-ai-512.png "$icons/512x512/apps/pista-local-ai.png"
+install -Dm644 assets/icons/pista-local-ai.svg "$icons/scalable/apps/pista-local-ai.svg"
 
 # The full path works even when ~/.local/bin is not in the desktop's PATH.
 mkdir -p "$apps"
 while IFS= read -r line; do
-    if [ "$line" = "Exec=local-chat" ]; then
-        line="Exec=\"$bin/local-chat\""
+    if [ "$line" = "Exec=pista-local-ai" ]; then
+        line="Exec=\"$bin/pista-local-ai\""
     fi
     printf '%s\n' "$line"
-done < assets/local-chat.desktop > "$apps/local-chat.desktop"
+done < assets/pista-local-ai.desktop > "$apps/pista-local-ai.desktop"
 
 # Tell the desktop that something is new. It also works without these tools, just later.
 touch "$icons"
@@ -57,7 +60,7 @@ if command -v update-desktop-database >/dev/null; then
 fi
 
 echo
-echo "Done. Open \"Show Apps\" and search for Local Chat."
+echo "Done. Open \"Show Apps\" and search for Pista Local AI."
 echo "If it is not there yet, log out and in again."
 if ! command -v ollama >/dev/null; then
     echo

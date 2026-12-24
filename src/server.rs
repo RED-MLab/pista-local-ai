@@ -152,7 +152,7 @@ pub(crate) mod tests {
 
     /// A small script that stands in for Ollama.
     pub(crate) fn fake(script: &str) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("local-chat-server-{}", store::new_id()));
+        let dir = std::env::temp_dir().join(format!("pista-local-ai-server-{}", store::new_id()));
         fs::create_dir_all(&dir).unwrap();
         let program = dir.join("ollama");
         // Written by another process, because Linux refuses to run a file that is still open for

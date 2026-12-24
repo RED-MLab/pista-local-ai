@@ -79,7 +79,7 @@ impl Icon {
 
 pub fn theme() -> Theme {
     Theme::custom(
-        "local-chat",
+        "pista-local-ai",
         Palette {
             background: BLACK,
             text: WHITE,

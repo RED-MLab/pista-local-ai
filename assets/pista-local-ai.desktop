@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=Local Chat
+Name=Pista Local AI
 GenericName=AI Chat
 Comment=Chat with AI models that run on this computer
-Exec=local-chat
-Icon=local-chat
+Exec=pista-local-ai
+Icon=pista-local-ai
 Terminal=false
 Categories=Utility;
 Keywords=AI;chat;ollama;llm;assistant;
 StartupNotify=true
-StartupWMClass=local-chat
+StartupWMClass=pista-local-ai

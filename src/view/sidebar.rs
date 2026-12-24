@@ -19,7 +19,8 @@ const WIDTH: f32 = 264.0;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let top = row![
-        container(text("Local Chat").size(15).font(theme::BOLD)).padding(iced::padding::left(14)),
+        container(text("Pista Local AI").size(15).font(theme::BOLD))
+            .padding(iced::padding::left(14)),
         space().width(Fill),
         toggle(),
     ]

@@ -1,7 +1,7 @@
 //! Saving and loading everything as JSON files.
 //!
 //! ```text
-//! ~/.local/share/local-chat/
+//! ~/.local/share/pista-local-ai/
 //!   settings.json      name, model, default mode and tones, layout
 //!   groups.json        the groups in the sidebar
 //!   chats/<id>.json    one file per chat, with its messages
@@ -173,10 +173,12 @@ impl Store {
         Store { dir }
     }
 
-    /// `~/.local/share/local-chat`
+    /// `~/.local/share/pista-local-ai`. The app was called Local Chat before, so on the first start
+    /// the chats and settings move over from the old folder.
     pub fn default_dir() -> PathBuf {
         let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
-        home.join(".local/share/local-chat")
+        let data = home.join(".local/share");
+        move_old_data(&data.join("local-chat"), data.join("pista-local-ai"))
     }
 
     /// Where Ollama's messages go when the app starts it.
@@ -283,6 +285,18 @@ impl Store {
     }
 }
 
+/// Moves everything from `old` to `new`, unless `new` is already there. Returns the folder to use.
+fn move_old_data(old: &Path, new: PathBuf) -> PathBuf {
+    if new.exists() || !old.is_dir() {
+        return new;
+    }
+    match fs::rename(old, &new) {
+        Ok(()) => new,
+        // Keep using the old folder, so that nothing seems to be lost. The next start tries again.
+        Err(_) => old.to_owned(),
+    }
+}
+
 /// Chats are personal, so only the user may open the folder.
 pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
@@ -324,7 +338,7 @@ mod tests {
 
     fn store() -> Store {
         let dir = std::env::temp_dir().join(format!(
-            "local-chat-test-{}-{}",
+            "pista-local-ai-test-{}-{}",
             std::process::id(),
             new_id()
         ));
@@ -405,6 +419,43 @@ mod tests {
         assert_eq!(fs::read_to_string(kept.path()).unwrap(), "{ not json");
         assert!(s.dir.join("chats/5.json").exists());
         fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    #[test]
+    fn chats_from_the_old_app_move_over_once() {
+        let dir = store().dir;
+        let (old, new) = (dir.join("local-chat"), dir.join("pista-local-ai"));
+        assert_eq!(move_old_data(&old, new.clone()), new, "nothing to move");
+        assert!(!new.exists());
+
+        let old_store = Store::new(old.clone());
+        old_store.save_chat(&chat(1, 1, None), &[]).unwrap();
+        let settings = Settings {
+            name: "Sara".into(),
+            ..Settings::default()
+        };
+        old_store.save_settings(&settings).unwrap();
+        assert_eq!(move_old_data(&old, new.clone()), new);
+        assert!(!old.exists());
+        let loaded = Store::new(new.clone()).load();
+        assert_eq!((loaded.settings, loaded.chats.len()), (settings, 1));
+
+        // Both exist: the new one is never touched.
+        old_store.save_chat(&chat(2, 2, None), &[]).unwrap();
+        assert_eq!(move_old_data(&old, new.clone()), new);
+        assert_eq!(Store::new(new).load().chats.len(), 1);
+        assert_eq!(old_store.load().chats.len(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_cannot_move_is_still_used() {
+        let dir = store().dir;
+        let old = dir.join("local-chat");
+        fs::create_dir_all(&old).unwrap();
+        // The place for the new folder doesn't exist, so moving fails.
+        assert_eq!(move_old_data(&old, dir.join("missing/pista-local-ai")), old);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

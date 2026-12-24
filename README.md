@@ -1,4 +1,4 @@
-# Local Chat
+# Pista Local AI
 
 A light, native Linux desktop app for chatting with AI models that run on your own computer through [Ollama](https://ollama.com). It is written in Rust with [Iced](https://iced.rs). There is no browser and no web view, and your chats never leave your computer.
 
@@ -35,7 +35,7 @@ A light, native Linux desktop app for chatting with AI models that run on your o
 curl -fsSL https://ollama.com/install.sh | sh
 ```
 
-You don't have to start Ollama yourself. If it isn't running when you open Local Chat, the app starts it in the background and stops it again when you close the app. If Ollama was already running, the app leaves it alone.
+You don't have to start Ollama yourself. If it isn't running when you open Pista Local AI, the app starts it in the background and stops it again when you close the app. If Ollama was already running, the app leaves it alone.
 
 ## 2. Install the app
 
@@ -52,11 +52,11 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 Get the code (this repository is private, so sign in first with `gh auth login`):
 
 ```bash
-gh repo clone RED-Mushaf-Ali-Mir/local-chat
+gh repo clone RED-MLab/pista-local-ai
 ```
 
 ```bash
-cd local-chat
+cd pista-local-ai
 ```
 
 Install it:
@@ -65,7 +65,7 @@ Install it:
 ./install.sh
 ```
 
-Now open **Show Apps**, search for **Local Chat** and click it. No terminal is needed any more. If it isn't there yet, log out and in again.
+Now open **Show Apps**, search for **Pista Local AI** and click it. No terminal is needed any more. If it isn't there yet, log out and in again.
 
 ### What the scripts do
 
@@ -73,8 +73,8 @@ Now open **Show Apps**, search for **Local Chat** and click it. No terminal is n
 
 | File | Where it goes |
 |---|---|
-| The app | `~/.local/bin/local-chat` |
-| The entry for "Show Apps" | `~/.local/share/applications/local-chat.desktop` |
+| The app | `~/.local/bin/pista-local-ai` |
+| The entry for "Show Apps" | `~/.local/share/applications/pista-local-ai.desktop` |
 | The icon (256, 512 and SVG) | `~/.local/share/icons/hicolor/` |
 
 `uninstall.sh` removes exactly those files. It keeps your chats, Ollama and your models, and tells you how to delete the chats if you want that too:
@@ -127,7 +127,7 @@ The list is in [`assets/models.json`](assets/models.json). `download_gb` is the 
 
 ## Where things are saved
 
-Everything is stored as JSON in `~/.local/share/local-chat/`:
+Everything is stored as JSON in `~/.local/share/pista-local-ai/`:
 
 ```
 settings.json      your name, model, default mode, tones and layout
