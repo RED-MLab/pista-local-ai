@@ -4,6 +4,7 @@ use crate::{
     chat::{Conversation, INPUT, Job, Models, Notice, Phase, Retry},
     ollama::{self, Client, Event, Failure, Model},
     prompt::{Mode, Tone, shorten},
+    server::{self, Server},
     store::{self, Chat, Group, Id, Settings, Store},
 };
 use iced::{
@@ -12,7 +13,7 @@ use iced::{
     widget::{Id as WidgetId, operation, scrollable, text_editor},
     window,
 };
-use std::{collections::HashMap, io, time::Duration};
+use std::{collections::HashMap, io, path::PathBuf, time::Duration};
 
 /// The text box for renaming, so that it can be focused.
 pub const RENAME: WidgetId = WidgetId::new("rename");
@@ -163,6 +164,11 @@ pub struct App {
 
     pub(crate) client: Client,
     pub(crate) models: Models,
+    /// Ollama, if this app started it.
+    pub(crate) server: Option<Server>,
+    /// Whether the app should start Ollama if it doesn't answer.
+    pub(crate) may_start: bool,
+    pub(crate) find_ollama: fn() -> Option<PathBuf>,
     /// A model that this app put into RAM, to be taken out when the app closes.
     pub(crate) used_model: Option<String>,
     pub(crate) job: Option<Job>,
@@ -181,7 +187,9 @@ pub struct App {
 
 impl App {
     pub fn start() -> (Self, Task<Message>) {
-        Self::with(Store::new(Store::default_dir()), ollama::DEFAULT_URL)
+        let (mut app, task) = Self::with(Store::new(Store::default_dir()), ollama::DEFAULT_URL);
+        app.may_start = true;
+        (app, task)
     }
 
     fn with(store: Store, url: &str) -> (Self, Task<Message>) {
@@ -196,6 +204,9 @@ impl App {
         let mut app = App {
             client: Client::new(url, patience(&loaded.settings)),
             models: Models::Unknown,
+            server: None,
+            may_start: false,
+            find_ollama: server::find,
             used_model: None,
             job: None,
             jobs: 0,
@@ -241,8 +252,13 @@ impl App {
             _ => None,
         });
         let mut all = vec![keys, window::close_requests().map(Message::CloseWindow)];
-        if matches!(self.models, Models::Offline) {
-            all.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::FindModels));
+        let look_again = match self.models {
+            Models::Offline => Some(Duration::from_secs(3)),
+            Models::Starting => Some(Duration::from_millis(400)),
+            _ => None,
+        };
+        if let Some(time) = look_again {
+            all.push(iced::time::every(time).map(|_| Message::FindModels));
         }
         if self.job.as_ref().is_some_and(|j| j.phase != Phase::Writing) {
             all.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
@@ -422,6 +438,10 @@ impl App {
             Message::CloseWindow(_) => {
                 self.finish_rename();
                 self.stop();
+                // Models leave the RAM together with an Ollama that this app started.
+                if let Some(server) = self.server.take() {
+                    return Task::perform(server.stop(), |()| Message::Exit);
+                }
                 // Free the RAM, but never keep the window open for long.
                 if let Some(model) = self.used_model.take() {
                     let client = self.client.clone();
@@ -861,6 +881,38 @@ mod tests {
                 .failure
                 .help
                 .contains("ollama pull")
+        );
+    }
+
+    #[test]
+    fn ollama_is_started_once_and_only_when_needed() {
+        let (mut app, _) = app();
+        assert!(app.server.is_none(), "it was already running");
+        let not_running = || Message::ModelsFound(Err(Failure::not_running()));
+
+        // Not installed: say how to install it, and keep looking.
+        app.find_ollama = || None;
+        app.may_start = true;
+        let _ = app.update(not_running());
+        let failure = &app.notice.as_ref().unwrap().failure;
+        assert_eq!(failure.problem, Problem::NotInstalled);
+        assert!(failure.command.as_ref().unwrap().contains("install.sh"));
+
+        // Installed: "Try again" starts it.
+        app.find_ollama = || Some(server::tests::fake("exec sleep 60").0);
+        let _ = app.update(Message::Retry);
+        let _ = app.update(not_running());
+        assert!(app.is_starting() && app.server.is_some() && app.notice.is_none());
+        let _ = app.update(not_running());
+        assert!(app.is_starting(), "it gets time to start");
+
+        let _ = app.update(Message::ModelsFound(Ok(vec![])));
+        assert!(!app.is_starting() && app.server.as_ref().unwrap().ready);
+        // When it goes away later, the user decides.
+        let _ = app.update(not_running());
+        assert_eq!(
+            app.notice.as_ref().unwrap().failure.problem,
+            Problem::NotRunning
         );
     }
 

@@ -4,6 +4,7 @@ use crate::{
     app::{App, Message, Page},
     ollama::{ChatMessage, Event, Failure, Model, Problem},
     prompt::{shorten, system_prompt},
+    server::Server,
     store::{self, Chat, Id, Role},
 };
 use iced::{
@@ -117,6 +118,8 @@ impl From<Failure> for Notice {
 pub enum Models {
     #[default]
     Unknown,
+    /// The app started Ollama and waits for its first answer.
+    Starting,
     /// Ollama could not be reached. The app keeps trying.
     Offline,
     Ready(Vec<Model>),
@@ -148,9 +151,38 @@ impl App {
         Task::perform(async move { client.models().await }, Message::ModelsFound)
     }
 
+    /// Starts Ollama if it is installed.
+    fn start_ollama(&mut self) -> Result<(), Failure> {
+        // Take the old one away first, so that there are never two.
+        self.server = None;
+        let program = (self.find_ollama)().ok_or_else(Failure::not_installed)?;
+        let server = Server::start(&program, self.store.ollama_log())
+            .map_err(|e| Failure::other("Ollama could not be started", e.to_string()))?;
+        self.server = Some(server);
+        Ok(())
+    }
+
+    /// Decides what to do when Ollama doesn't answer. `None` means that it is starting.
+    fn offline(&mut self, failure: Failure) -> Option<Failure> {
+        if failure.problem != Problem::NotRunning {
+            return Some(failure);
+        }
+        if std::mem::take(&mut self.may_start) {
+            return self.start_ollama().err();
+        }
+        match &mut self.server {
+            Some(server) if !server.ready => server.problem(),
+            _ => Some(failure),
+        }
+    }
+
     pub(crate) fn models_found(&mut self, result: Result<Vec<Model>, Failure>) {
         match result {
             Ok(models) => {
+                self.may_start = false;
+                if let Some(server) = &mut self.server {
+                    server.ready = true;
+                }
                 // The first time, choose the smallest model, which is the safest for the RAM.
                 let known = |name: &String| models.iter().any(|m| m.name == *name);
                 if !self.settings.model.as_ref().is_some_and(known)
@@ -169,11 +201,22 @@ impl App {
                 }
             }
             Err(failure) => {
-                if self.notice.is_none() {
-                    self.notice = Some(Notice {
-                        failure,
-                        retry: Some(Retry::Models),
-                    });
+                let Some(failure) = self.offline(failure) else {
+                    self.models = Models::Starting;
+                    return;
+                };
+                match &mut self.notice {
+                    // Keep the button for the message that could not be answered.
+                    Some(notice) if notice.failure.problem == Problem::NotRunning => {
+                        notice.failure = failure;
+                    }
+                    Some(notice) if notice.retry != Some(Retry::Models) => {}
+                    _ => {
+                        self.notice = Some(Notice {
+                            failure,
+                            retry: Some(Retry::Models),
+                        });
+                    }
                 }
                 self.models = Models::Offline;
             }
@@ -234,7 +277,7 @@ impl App {
             return Task::none();
         }
         if self.model().is_none() {
-            if self.notice.is_none() {
+            if self.notice.is_none() && !self.is_starting() {
                 self.notice = Some(self.no_model());
             }
             return Task::none();
@@ -272,6 +315,11 @@ impl App {
         self.touch(id);
         self.save_chat(id);
         Task::batch([self.ask(id, false), self.go_to_end()])
+    }
+
+    /// Whether the app still waits for Ollama's first answer.
+    pub(crate) fn is_starting(&self) -> bool {
+        matches!(self.models, Models::Unknown | Models::Starting)
     }
 
     fn no_model(&self) -> Notice {
@@ -408,6 +456,7 @@ impl App {
         };
         // The user saw the warning and wants to go on.
         let ignore_ram = notice.failure.problem == Problem::RamWarning;
+        self.may_start = matches!(self.models, Models::Offline);
         match notice.retry {
             Some(Retry::Reply(id)) if self.chat(id).is_some() => {
                 let open = self.open(Page::Chat(id));

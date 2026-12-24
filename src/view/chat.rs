@@ -31,7 +31,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     // There is always something in the notice's place, so that the input stays the same widget
     // and keeps its focus.
     let notice = match &app.notice {
-        Some(notice) => centered(notice_card(notice)),
+        Some(notice) => centered(notice_card(notice, app.copied.as_deref())),
         None => space().into(),
     };
     column![header(app), body, notice, centered(composer(app))]
@@ -450,11 +450,12 @@ fn separate_styles(spans: &mut [text::Span<'static, markdown::Uri>]) {
     }
 }
 
-fn notice_card(notice: &Notice) -> Element<'_, Message> {
+fn notice_card<'a>(notice: &'a Notice, copied: Option<&str>) -> Element<'a, Message> {
     let mut buttons = row![].spacing(8).align_y(Center);
     if let Some(retry) = &notice.retry {
         let label = match (notice.failure.problem, retry) {
             (Problem::RamWarning, _) => "Load anyway",
+            (Problem::NotRunning, _) => "Start Ollama",
             _ => "Try again",
         };
         buttons = buttons.push(
@@ -467,6 +468,18 @@ fn notice_card(notice: &Notice) -> Element<'_, Message> {
     if notice.retry != Some(Retry::Models) {
         buttons = buttons.push(icon_button(Icon::Close).on_press(Message::DismissNotice));
     }
+    let command = notice.failure.command.as_ref().map(|command| {
+        container(
+            row![
+                text(command).size(13).font(theme::MONO),
+                copy_button(command, copied),
+            ]
+            .spacing(8)
+            .align_y(Center),
+        )
+        .padding(iced::padding::vertical(3).left(12).right(4))
+        .style(theme::outlined(theme::BLACK, theme::LINE, 8.0))
+    });
     let words = column![
         text(&notice.failure.title).size(14).font(theme::BOLD),
         text(&notice.failure.help)
@@ -474,7 +487,8 @@ fn notice_card(notice: &Notice) -> Element<'_, Message> {
             .color(theme::LIGHT)
             .wrapping(text::Wrapping::WordOrGlyph),
     ]
-    .spacing(4)
+    .push(command)
+    .spacing(6)
     .width(Fill);
     container(
         container(
@@ -527,7 +541,7 @@ fn composer(app: &App) -> Element<'_, Message> {
     let action = if app.job.is_some() {
         round(Icon::Stop).on_press(Message::Stop)
     } else {
-        let ready = !app.input.text().trim().is_empty();
+        let ready = !app.input.text().trim().is_empty() && !app.is_starting();
         round(Icon::ArrowUp).on_press_maybe(ready.then_some(Message::Send))
     };
     let action = container(action)
@@ -552,6 +566,13 @@ fn pickers(app: &App) -> Element<'_, Message> {
         }
         (Some(job), _) => fixed(job.model.to_string()).into(),
         (None, Models::Unknown) => fixed("Looking for models…".to_owned()).into(),
+        (None, Models::Starting) => {
+            let seconds = app
+                .server
+                .as_ref()
+                .map_or(0, |s| s.started.elapsed().as_secs());
+            fixed(format!("Starting Ollama…  {seconds} s")).into()
+        }
         (None, Models::Offline) => fixed("Ollama is not running".to_owned()).into(),
         (None, Models::Ready(models)) if models.is_empty() => {
             labelled(Icon::ArrowDown, "No models yet. Look again")

@@ -7,6 +7,8 @@ description = "A light, native Linux chat app for local Ollama models"
 [dependencies]
 # Software rendering (tiny-skia) keeps memory use low and works without a GPU.
 iced = { version = "0.14", default-features = false, features = ["tiny-skia", "x11", "wayland", "tokio", "markdown", "advanced"] }
+# Stops Ollama politely, and also when the app crashes.
+libc = "0.2"
 # Plain HTTP to localhost only, so no TLS library is needed.
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 serde = { version = "1", features = ["derive"] }

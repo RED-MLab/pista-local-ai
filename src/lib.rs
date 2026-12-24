@@ -4,6 +4,7 @@ pub mod app;
 pub mod chat;
 pub mod ollama;
 pub mod prompt;
+pub mod server;
 pub mod store;
 pub mod theme;
 mod view;

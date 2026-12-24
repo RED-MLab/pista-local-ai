@@ -34,11 +34,7 @@ Then download a model. These are good choices for a laptop with 8 GB of RAM:
 ollama pull llama3.2:3b
 ```
 
-Ollama usually starts by itself after it is installed. If the app says it is not running, start it with:
-
-```bash
-ollama serve
-```
+You don't have to start Ollama yourself. If it isn't running when you open Local Chat, the app starts it in the background and stops it again when you close the app. If Ollama was already running, the app leaves it alone.
 
 ## 2. Install the app
 
@@ -119,6 +115,7 @@ Everything is stored as JSON in `~/.local/share/local-chat/`:
 settings.json      your name, model, default mode and tones
 groups.json        the groups
 chats/<id>.json    one file for each chat
+ollama.log         what Ollama printed, when the app started it
 ```
 
 To back up your chats, copy this folder.
@@ -131,6 +128,7 @@ src/
   app.rs         the state of the app and what changes it
   chat.rs        sending, receiving and switching models
   ollama.rs      talks to Ollama's REST API, explains errors
+  server.rs      starts and stops Ollama
   prompt.rs      modes, tones and the system prompt
   store.rs       saves and loads the JSON files
   theme.rs       colours, fonts and styles

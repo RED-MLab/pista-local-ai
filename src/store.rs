@@ -5,6 +5,7 @@
 //!   settings.json      name, model, default mode and tones
 //!   groups.json        the groups in the sidebar
 //!   chats/<id>.json    one file per chat, with its messages
+//!   ollama.log         what Ollama printed, when the app started it
 //! ```
 //!
 //! Only the chat that is open has its messages in memory.
@@ -144,6 +145,11 @@ impl Store {
         home.join(".local/share/local-chat")
     }
 
+    /// Where Ollama's messages go when the app starts it.
+    pub fn ollama_log(&self) -> PathBuf {
+        self.dir.join("ollama.log")
+    }
+
     pub fn load(&self) -> Loaded {
         let mut problems = Vec::new();
         let settings = self.read_or_set_aside("settings.json", &mut problems);
@@ -244,7 +250,7 @@ impl Store {
 }
 
 /// Chats are personal, so only the user may open the folder.
-fn create_private_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     fs::DirBuilder::new()
         .recursive(true)

@@ -51,6 +51,7 @@ pub fn bytes(n: u64) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
     NotRunning,
+    NotInstalled,
     NotEnoughRam,
     /// Free RAM looks too low, but nothing was tried yet.
     RamWarning,
@@ -66,6 +67,8 @@ pub struct Failure {
     pub problem: Problem,
     pub title: String,
     pub help: String,
+    /// A command for the terminal, shown with a copy button.
+    pub command: Option<String>,
 }
 
 impl Failure {
@@ -74,6 +77,7 @@ impl Failure {
             problem,
             title: title.into(),
             help: help.into(),
+            command: None,
         }
     }
 
@@ -85,8 +89,18 @@ impl Failure {
         Failure::new(
             Problem::NotRunning,
             "Ollama is not running",
-            "Start it in a terminal with: ollama serve",
+            "It was closed or has stopped. The app can start it for you.",
         )
+    }
+
+    pub fn not_installed() -> Self {
+        let mut failure = Failure::new(
+            Problem::NotInstalled,
+            "Ollama is not installed",
+            "The app needs it to run models. Open a terminal, run this command and come back:",
+        );
+        failure.command = Some(crate::server::INSTALL_COMMAND.to_owned());
+        failure
     }
 
     fn timed_out(limit: Duration) -> Self {
