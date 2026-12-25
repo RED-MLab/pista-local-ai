@@ -153,12 +153,44 @@ fn pdf(data: &[u8]) -> Result<String, String> {
     // Damaged files can make the library panic, which must not end the app.
     let result = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(data));
     match result {
-        Ok(Ok(text)) => Ok(text),
+        Ok(Ok(text)) => Ok(text.lines().map(turn_around).collect::<Vec<_>>().join("\n")),
         Ok(Err(e)) if e.to_string().to_lowercase().contains("crypt") => {
             Err("The PDF is protected with a password.".into())
         }
         _ => Err("The PDF could not be read. It may be damaged.".into()),
     }
+}
+
+/// PDFs often store Arabic, Persian and Urdu the way it looks on paper: with a special shape for
+/// each place in a word, and from left to right. This brings back normal text.
+fn turn_around(line: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let is_shape = |c: char| matches!(c, '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}');
+    let shapes = line.chars().filter(|c| is_shape(*c)).count();
+    let others = line.chars().filter(|c| c.is_alphabetic()).count() - shapes;
+    if shapes == 0 || others > shapes {
+        return line.to_owned();
+    }
+    let mut turned: Vec<char> = line.chars().rev().collect();
+    // Numbers and foreign words are written from left to right in between.
+    let normal = |c: &char| c.is_ascii_alphanumeric() || c.is_numeric();
+    let mut start = 0;
+    while start < turned.len() {
+        let run = |from: usize, f: &dyn Fn(&char) -> bool| {
+            turned[from..].iter().take_while(|c| f(c)).count()
+        };
+        let mut end = start + run(start, &normal);
+        // A dot or comma inside of a number belongs to it.
+        while end > start
+            && turned.get(end).is_some_and(|c| ".,:/".contains(*c))
+            && turned.get(end + 1).is_some_and(normal)
+        {
+            end += 1 + run(end + 1, &normal);
+        }
+        turned[start..end].reverse();
+        start = end.max(start + 1);
+    }
+    turned.into_iter().nfkc().collect()
 }
 
 /// Text files. Windows programs often use other encodings than UTF-8.
@@ -536,6 +568,15 @@ mod tests {
                 .unwrap_err()
                 .contains("damaged")
         );
+    }
+
+    #[test]
+    fn urdu_in_pdfs_becomes_normal_text() {
+        // This is what a PDF that was made by a browser contains.
+        assert_eq!(turn_around("ﻦﺘﻣ 3.14 ﮟﯿﻣ  ودرا"), "اردو  میں 3.14 متن");
+        assert_eq!(turn_around("Only English, 12."), "Only English, 12.");
+        assert_eq!(turn_around("اردو"), "اردو", "this is normal already");
+        assert_eq!(turn_around(""), "");
     }
 
     #[test]
