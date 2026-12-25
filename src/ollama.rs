@@ -735,7 +735,7 @@ impl Client {
                     let seconds = chunk.eval_duration as f64 / 1e9;
                     return Ok(Event::Done {
                         tokens_per_second: (seconds > 0.0)
-                            .then(|| chunk.eval_count as f64 / seconds),
+                            .then_some(chunk.eval_count as f64 / seconds),
                         cut_off: chunk.done_reason.as_deref() == Some("length"),
                     });
                 }

@@ -197,8 +197,10 @@ fn turn_around(line: &str) -> String {
 fn plain(data: &[u8]) -> Option<String> {
     if let Some(rest) = data.strip_prefix(&[0xff, 0xfe]) {
         let units: Vec<u16> = rest
-            .chunks_exact(2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .as_chunks()
+            .0
+            .iter()
+            .map(|pair| u16::from_le_bytes(*pair))
             .collect();
         return Some(String::from_utf16_lossy(&units));
     }
