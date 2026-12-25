@@ -162,7 +162,8 @@ pub(crate) mod tests {
     }
 
     fn is_alive(pid: u32) -> bool {
-        Path::new(&format!("/proc/{pid}")).exists()
+        // SAFETY: signal 0 only asks whether the process is there.
+        unsafe { libc::kill(pid.cast_signed(), 0) == 0 }
     }
 
     async fn wait_for_log(log: &Path, text: &str) {

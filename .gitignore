@@ -4,6 +4,8 @@ debug/
 dist/
 *.tar.gz
 *.tar.gz.sha256
+*.dmg
+*.dmg.sha256
 **/*.rs.bk
 *.pdb
 **/mutants.out*/

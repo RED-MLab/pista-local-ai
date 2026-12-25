@@ -243,8 +243,9 @@ impl Store {
         Store { dir }
     }
 
-    /// `~/.local/share/pista-local-ai`, or `%LOCALAPPDATA%\pista-local-ai` on Windows. The app was called Local Chat before, so on the first start
-    /// the chats and settings move over from the old folder.
+    /// `~/.local/share/pista-local-ai`, `~/Library/Application Support/pista-local-ai` on a Mac, or
+    /// `%LOCALAPPDATA%\pista-local-ai` on Windows. The app was called Local Chat before, so on the
+    /// first start the chats and settings move over from the old folder.
     pub fn default_dir() -> PathBuf {
         let data = system::data_dir();
         move_old_data(&data.join("local-chat"), data.join("pista-local-ai"))

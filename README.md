@@ -4,7 +4,7 @@
 
 # Pista Local AI
 
-**A light, native chat app for local AI models, on Windows and Linux.**
+**A light, native chat app for local AI models, on Windows, Linux and macOS.**
 
 [![Release](https://img.shields.io/github/v/release/RED-MLab/pista-local-ai?color=f08c3a)](https://github.com/RED-MLab/pista-local-ai/releases/latest)
 [![Tests](https://github.com/RED-MLab/pista-local-ai/actions/workflows/test.yml/badge.svg)](https://github.com/RED-MLab/pista-local-ai/actions/workflows/test.yml)
@@ -50,6 +50,7 @@ These pictures and the tour above show example chats. Real answers depend on you
 ## Requirements
 
 - **Windows 10 (22H2) or 11**, or **Linux** from 2022 or later, such as Ubuntu 22.04. Both on a 64-bit Intel or AMD computer.
+- Or **macOS 14** or later, on a Mac with an Apple chip or with Intel.
 - **[Ollama](https://ollama.com).** The app can install it for you.
 - **RAM for the model.** Small models work with 4 to 8 GB. A graphics card is not needed, but makes answers faster.
 
@@ -86,9 +87,17 @@ You don't need Rust for this.
 
 You can delete the download afterwards. To update later, do the same with the new version, on Windows too.
 
+### macOS
+
+1. Open the [latest release](https://github.com/RED-MLab/pista-local-ai/releases/latest) and download the file that ends in `macos-arm64.dmg` for a Mac with an Apple chip (M1 or newer), or in `macos-x86_64.dmg` for one with Intel. *About This Mac* in the Apple menu shows which one you have.
+2. Open it and drag **Pista Local AI** onto **Applications**.
+3. Open it from there. The first time, macOS says that it can't check the app, because it is not signed with a paid certificate. Click **Done**, open *System Settings*, *Privacy & Security*, scroll down and click **Open Anyway**.
+
+On Macs with Intel, Ollama uses only the processor, so choose small models.
+
 ### From source
 
-You need [Rust](https://rustup.rs) 1.88 or newer, Git and a C compiler. On Windows, the Rust installer offers the compiler, and `cargo run --release` starts the app. On Ubuntu or Debian:
+You need [Rust](https://rustup.rs) 1.88 or newer, Git and a C compiler. On Windows, the Rust installer offers the compiler, and `cargo run --release` starts the app. On a Mac, `xcode-select --install` gets the compiler. On Ubuntu or Debian:
 
 ```bash
 sudo apt install build-essential git
@@ -110,6 +119,8 @@ The first build takes a few minutes. To update later, run `git pull` and then `.
 
 To try the app without installing it, use `cargo run --release`.
 
+On a Mac, the script puts the app into *Applications*.
+
 ### What the Linux install script does
 
 It copies these files into your home folder, which needs no `sudo`. Only if your desktop lacks one of a few small libraries, such as `libxkbcommon-x11`, it asks before it installs them.
@@ -125,13 +136,15 @@ It copies these files into your home folder, which needs no `sudo`. Only if your
 
 **Windows:** open *Settings*, *Apps*, and uninstall Pista Local AI there.
 
+**macOS:** move the app from *Applications* to the bin.
+
 **Linux:** run this in the folder of the download or the source code:
 
 ```bash
 ./uninstall.sh
 ```
 
-Both remove the app and its icons. Your chats, Ollama and your models are kept. To delete the chats too, delete the folder from [Your data](#your-data).
+All of them remove the app and its icons. Your chats, Ollama and your models are kept. To delete the chats too, delete the folder from [Your data](#your-data).
 
 ## Usage
 
@@ -144,6 +157,8 @@ The guide in the app (F1) explains everything step by step. In short:
 **Projects.** Click the folder with the plus to make one. Its page has room for instructions and documents, and every chat in the project uses them.
 
 **Settings.** Click the gear next to your name.
+
+On a Mac, press Cmd instead of Ctrl.
 
 | Key | What it does |
 |---|---|
@@ -165,6 +180,7 @@ Chats and settings are JSON files in this folder. Copy it to make a backup.
 |---|---|
 | Windows | `%LOCALAPPDATA%\pista-local-ai` |
 | Linux | `~/.local/share/pista-local-ai` |
+| macOS | `~/Library/Application Support/pista-local-ai` |
 
 If you used the app when it was called Local Chat, your chats and settings move over on the first start.
 
@@ -173,15 +189,16 @@ If you used the app when it was called Local Chat, your chats and settings move 
 - A model keeps only a part of a long chat in mind, and forgets the oldest messages first. You can change how much in the settings. More needs more RAM.
 - The memory numbers on the Models page are estimates, and the recommendations are our own opinion, based on the size and age of the models.
 - Scanned PDFs have no text. Add a picture of the page instead. For Excel tables, save them as CSV.
-- Dropping files on the window works on Windows and on Linux with X11. On Wayland, use the paper clip.
+- Dropping files on the window works on Windows, on macOS and on Linux with X11. On Wayland, use the paper clip.
 - Text in messages can't be selected with the mouse yet. Use the copy buttons.
+- Cmd + Q on macOS closes the app at once, without saving a reply that is still being written. Closing the window saves it.
 - On Linux, models that you installed earlier may belong to Ollama's system service. If they don't show up, close the app, run `sudo systemctl enable --now ollama`, and open the app again.
 
 ## Roadmap
 
 - Selecting text in messages with the mouse.
 - Excel files and scanned documents.
-- macOS.
+- A signed app for macOS.
 
 ## Contributing
 

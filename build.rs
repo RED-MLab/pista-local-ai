@@ -1,4 +1,4 @@
-//! Gives the Windows program its icon and details. Does nothing on Linux.
+//! Gives the Windows program its icon and details. Does nothing on Linux and macOS.
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icons/pista-local-ai.ico");

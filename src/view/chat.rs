@@ -10,7 +10,7 @@ use crate::{
     prompt::{Mode, Tone, shorten},
     setup::{self, Setup},
     store::{self, Id, Role},
-    system,
+    system::{self, SHORTCUT_KEY},
     theme::{self, Icon},
     widget::smooth,
 };
@@ -887,7 +887,7 @@ fn setup_card(setup: &Setup) -> Element<'_, Message> {
         progress_bar(0.0..=1.0, setup.progress.unwrap_or(0.0))
             .girth(6)
             .style(theme::progress),
-        text("This is the official installer from ollama.com. It can take a few minutes.")
+        text("This is the official Ollama from ollama.com. It can take a few minutes.")
             .size(12)
             .color(theme::MUTED),
     ]
@@ -1039,7 +1039,10 @@ fn composer(app: &App) -> Element<'_, Message> {
         .on_press(Message::PickFiles(None));
     // The hint would cover the files that were just added.
     let clip = if app.pending.is_empty() && app.reading == 0 {
-        tip_above(clip, "Add documents or pictures  ·  Ctrl + O")
+        tip_above(
+            clip,
+            format!("Add documents or pictures  ·  {SHORTCUT_KEY} + O"),
+        )
     } else {
         clip.into()
     };

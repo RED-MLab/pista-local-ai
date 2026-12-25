@@ -17,13 +17,14 @@ body:
         - Windows 11
         - Windows 10
         - Linux
+        - macOS
     validations:
       required: true
   - type: input
     id: details
     attributes:
       label: More about your computer
-      description: For Linux, the name and version. Also your RAM and graphics card, if you know them.
+      description: For Linux and macOS, the name and version. Also your RAM and graphics card, if you know them.
       placeholder: Ubuntu 24.04, 16 GB RAM, RTX 3060
   - type: input
     id: version

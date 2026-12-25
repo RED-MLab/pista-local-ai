@@ -3,7 +3,7 @@ name = "pista-local-ai"
 version = "0.19.47"
 edition = "2024"
 rust-version = "1.88"
-description = "A light, native chat app for local AI models on Linux and Windows"
+description = "A light, native chat app for local AI models on Linux, macOS and Windows"
 license = "MIT"
 repository = "https://github.com/RED-MLab/pista-local-ai"
 
