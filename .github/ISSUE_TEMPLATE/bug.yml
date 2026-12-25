@@ -1,0 +1,41 @@
+name: Something doesn't work
+description: Tell us about a problem in the app
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? A screenshot helps.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: details
+    attributes:
+      label: More about your computer
+      description: For Linux, the name and version. Also your RAM and graphics card, if you know them.
+      placeholder: Ubuntu 24.04, 16 GB RAM, RTX 3060
+  - type: input
+    id: version
+    attributes:
+      label: Version of the app
+      description: It is in the name of the file you downloaded.
+      placeholder: 0.19.47
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Only if the problem is about answers or a download.
+      placeholder: gemma4:12b
