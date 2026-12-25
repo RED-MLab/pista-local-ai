@@ -104,5 +104,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$TAG" dist/*.tar.gz dist/*.exe dist/*.zip dist/*.sha256 \
-            --verify-tag --title "Pista Local AI $TAG" --notes-file dist/notes.md
+          files=(dist/*.tar.gz dist/*.exe dist/*.zip dist/*.sha256)
+          text=(--title "Pista Local AI $TAG" --notes-file dist/notes.md)
+          # The release is already there if somebody made the tag on the Releases page.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            gh release edit "$TAG" "${text[@]}"
+          else
+            gh release create "$TAG" "${files[@]}" --verify-tag "${text[@]}"
+          fi
