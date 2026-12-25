@@ -6,6 +6,7 @@ use crate::{
     catalog::Shelf,
     prompt::shorten,
     store::{Chat, Project},
+    system::SHORTCUT_KEY,
     theme::{self, Icon},
     widget::{popover, smooth},
 };
@@ -166,7 +167,7 @@ fn results(app: &App) -> Column<'_, Message> {
 pub fn toggle<'a>() -> Element<'a, Message> {
     tooltip(
         icon_button(Icon::Sidebar).on_press(Message::ToggleSidebar),
-        container(text("Sidebar  ·  Ctrl + B").size(12))
+        container(text(format!("Sidebar  ·  {SHORTCUT_KEY} + B")).size(12))
             .padding([6, 10])
             .style(theme::floating),
         tooltip::Position::Bottom,
@@ -426,7 +427,7 @@ fn profile(app: &App) -> Element<'_, Message> {
             ),
             super::tip_above(
                 icon_button(Icon::Settings).on_press(Message::OpenSettings),
-                "Settings  ·  Ctrl + ,"
+                format!("Settings  ·  {SHORTCUT_KEY} + ,")
             ),
         ]
         .spacing(6)

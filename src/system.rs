@@ -1,11 +1,11 @@
-//! Everything that is different on Linux and on Windows, and what this computer has.
+//! Everything that is different on Linux, macOS and Windows, and what this computer has.
 
 use crate::ollama::bytes;
 use serde::{Deserialize, Serialize};
 use std::{io, path::PathBuf, process::Command};
 
-/// Memory that stays free for the system and other apps. Windows itself uses more than Linux.
-const RESERVE: u64 = if cfg!(windows) {
+/// Memory that stays free for the system and other apps. Windows and macOS use more than Linux.
+const RESERVE: u64 = if cfg!(any(windows, target_os = "macos")) {
     4_000_000_000
 } else {
     3_000_000_000
@@ -23,6 +23,13 @@ const GOOD_VRAM: u64 = 7_000_000_000;
 /// A model that uses more normal RAM than this is slow, because the processor has to go through
 /// all of it for every word.
 const SLOW: u64 = 12_000_000_000;
+
+/// The key that shortcuts are pressed with, as the app calls it.
+pub const SHORTCUT_KEY: &str = if cfg!(target_os = "macos") {
+    "Cmd"
+} else {
+    "Ctrl"
+};
 
 /// This computer's RAM, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +123,8 @@ pub fn parse_gb(text: &str) -> Option<f64> {
 pub struct Room {
     pub ram: u64,
     pub vram: u64,
+    /// How much bigger than usual a model in the RAM can be before it is slow.
+    pub quick_ram: u64,
 }
 
 impl Room {
@@ -129,9 +138,17 @@ impl Room {
         let found = computer
             .and_then(|c| c.gpu.as_ref()?.vram)
             .unwrap_or_default();
+        let chip = computer.and_then(|c| c.cpu.as_ref()).map(|c| &*c.name);
+        let apple = chip.filter(|name| name.starts_with("Apple "));
         Some(Room {
             ram: typed(correction.ram_gb).or(ram.map(|r| r.total))?,
-            vram: typed(correction.vram_gb).unwrap_or(found),
+            // Apple's chips use the RAM for graphics too, so it must not be counted twice.
+            vram: if apple.is_some() {
+                0
+            } else {
+                typed(correction.vram_gb).unwrap_or(found)
+            },
+            quick_ram: apple.map_or(0, quick_ram),
         })
     }
 
@@ -173,10 +190,22 @@ impl Room {
         match self.ram.checked_sub(rest) {
             None => Fit::TooBig,
             Some(left) if left < RESERVE => Fit::Tight(left),
-            Some(_) if rest > SLOW => Fit::Slow,
+            Some(_) if rest > SLOW + self.quick_ram => Fit::Slow,
             Some(_) => Fit::Good,
         }
     }
+}
+
+/// The RAM of Apple's bigger chips is about two, four and eight times as fast as usual, so models
+/// can be that much bigger before they are slow.
+fn quick_ram(chip: &str) -> u64 {
+    let times = match chip.rsplit(' ').next() {
+        Some("Pro") => 2,
+        Some("Max") => 4,
+        Some("Ultra") => 8,
+        _ => 1,
+    };
+    SLOW * (times - 1)
 }
 
 /// How well a model suits this computer.
@@ -236,6 +265,7 @@ fn output(program: &str, arguments: &[&str]) -> Option<String> {
 }
 
 /// Reads the answer of `nvidia-smi`: a name and the memory in MiB on each line.
+#[cfg(any(test, not(target_os = "macos")))]
 fn parse_nvidia(text: &str) -> Vec<Gpu> {
     text.lines()
         .filter_map(|line| {
@@ -248,6 +278,7 @@ fn parse_nvidia(text: &str) -> Vec<Gpu> {
         .collect()
 }
 
+#[cfg(not(target_os = "macos"))]
 fn nvidia() -> Vec<Gpu> {
     let arguments = [
         "--query-gpu=name,memory.total",
@@ -271,12 +302,22 @@ pub use os::{
 
 #[cfg(unix)]
 mod os {
-    use super::{Gpu, Ram, output};
+    pub use super::machine::{cpu, gpus, ram};
+    use super::output;
+    #[cfg(not(target_os = "linux"))]
+    use std::process::Stdio;
     use std::{
         fs, io,
         os::unix::{fs::DirBuilderExt, process::CommandExt},
         path::{Path, PathBuf},
         process::{Child, Command},
+    };
+
+    /// The program that opens links.
+    const OPENER: &str = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
     };
 
     fn home() -> PathBuf {
@@ -285,7 +326,11 @@ mod os {
 
     /// The folder in which apps keep their data.
     pub fn data_dir() -> PathBuf {
-        home().join(".local/share")
+        home().join(if cfg!(target_os = "macos") {
+            "Library/Application Support"
+        } else {
+            ".local/share"
+        })
     }
 
     /// Chats are personal, so only the user may open the folder.
@@ -309,13 +354,118 @@ mod os {
     }
 
     pub fn open(url: &str) -> io::Result<()> {
-        let mut opener = Command::new("xdg-open").arg(url).spawn()?;
+        let mut opener = Command::new(OPENER).arg(url).spawn()?;
         std::thread::spawn(move || opener.wait());
         Ok(())
     }
 
-    /// Programs have no window of their own on Linux.
+    /// Programs have no window of their own here.
     pub fn hide_window(_: &mut Command) {}
+
+    pub fn free_disk() -> Option<u64> {
+        let text = output("df", &["-Pk", home().to_str()?])?;
+        let line = text.lines().nth(1)?;
+        let kib: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
+        Some(kib * 1024)
+    }
+
+    /// Makes sure that `command` ends together with this app.
+    #[cfg(target_os = "linux")]
+    pub fn prepare(command: &mut Command) {
+        // SAFETY: `prctl` with these arguments only sets a flag of the new process, and it may be
+        // called between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                Ok(())
+            });
+        }
+    }
+
+    /// Only Linux can do this before the program starts. The others need a `Leash`.
+    #[cfg(not(target_os = "linux"))]
+    pub fn prepare(_: &mut Command) {}
+
+    /// Linux needs nothing else to end the program with the app.
+    #[cfg(target_os = "linux")]
+    pub struct Leash;
+
+    #[cfg(target_os = "linux")]
+    impl Leash {
+        pub fn new(_: &Child) -> io::Result<Self> {
+            Ok(Leash)
+        }
+    }
+
+    /// A tiny script that waits for the end of this app, however it ends, and then stops the
+    /// program. It notices the end because nobody holds the other side of its input any more.
+    #[cfg(not(target_os = "linux"))]
+    pub struct Leash(Child);
+
+    #[cfg(not(target_os = "linux"))]
+    impl Leash {
+        pub fn new(child: &Child) -> io::Result<Self> {
+            Command::new("/bin/sh")
+                .args(["-c", "read -r _; kill -TERM \"$0\""])
+                .arg(child.id().to_string())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                // What ends the app in a terminal must not end the script before it did its work.
+                .process_group(0)
+                .spawn()
+                .map(Leash)
+        }
+    }
+
+    /// The app is still there and stops the program itself, so the script is not needed.
+    #[cfg(not(target_os = "linux"))]
+    impl Drop for Leash {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// Returns whether the program was asked, so that it is worth waiting for it.
+    pub fn ask_to_stop(child: &Child) -> bool {
+        libc::pid_t::try_from(child.id()).is_ok_and(|pid| {
+            // SAFETY: the process was not waited for yet, so the id still belongs to it.
+            unsafe { libc::kill(pid, libc::SIGTERM) == 0 }
+        })
+    }
+
+    pub fn is_admin() -> bool {
+        // SAFETY: this only returns a number and can't fail.
+        unsafe { libc::geteuid() == 0 }
+    }
+
+    pub fn is_program(file: &Path) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(file).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+
+    #[cfg(all(test, not(target_os = "linux")))]
+    mod tests {
+        use super::*;
+        use std::os::unix::process::ExitStatusExt;
+
+        #[test]
+        fn a_program_ends_when_the_app_is_gone() {
+            let mut program = Command::new("sleep").arg("60").spawn().unwrap();
+            let mut leash = Leash::new(&program).unwrap();
+            // The system does the same when the app crashes.
+            drop(leash.0.stdin.take());
+            assert_eq!(program.wait().unwrap().signal(), Some(libc::SIGTERM));
+        }
+    }
+}
+
+/// What a Linux computer has.
+#[cfg(all(unix, not(target_os = "macos")))]
+mod machine {
+    use super::{Gpu, Ram, output};
+    use std::fs;
 
     pub fn ram() -> Option<Ram> {
         parse_ram(&fs::read_to_string("/proc/meminfo").ok()?)
@@ -395,53 +545,6 @@ mod os {
         Some(format!("{maker} {model}"))
     }
 
-    pub fn free_disk() -> Option<u64> {
-        let text = output("df", &["-Pk", home().to_str()?])?;
-        let line = text.lines().nth(1)?;
-        let kib: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
-        Some(kib * 1024)
-    }
-
-    /// Makes sure that `command` ends together with this app.
-    pub fn prepare(command: &mut Command) {
-        // SAFETY: `prctl` with these arguments only sets a flag of the new process, and it may be
-        // called between fork and exec.
-        #[cfg(target_os = "linux")]
-        unsafe {
-            command.pre_exec(|| {
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-                Ok(())
-            });
-        }
-    }
-
-    /// Linux needs nothing else to end the program with the app.
-    pub struct Leash;
-
-    impl Leash {
-        pub fn new(_: &Child) -> io::Result<Self> {
-            Ok(Leash)
-        }
-    }
-
-    /// Returns whether the program was asked, so that it is worth waiting for it.
-    pub fn ask_to_stop(child: &Child) -> bool {
-        libc::pid_t::try_from(child.id()).is_ok_and(|pid| {
-            // SAFETY: the process was not waited for yet, so the id still belongs to it.
-            unsafe { libc::kill(pid, libc::SIGTERM) == 0 }
-        })
-    }
-
-    pub fn is_admin() -> bool {
-        // SAFETY: this only returns a number and can't fail.
-        unsafe { libc::geteuid() == 0 }
-    }
-
-    pub fn is_program(file: &Path) -> bool {
-        use std::os::unix::fs::PermissionsExt;
-        fs::metadata(file).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -469,6 +572,87 @@ mod os {
                 "Intel Iris Xe Graphics"
             );
             assert_eq!(pci_name(list, "0000:09:00.0"), None);
+        }
+    }
+}
+
+/// What a Mac has.
+#[cfg(target_os = "macos")]
+mod machine {
+    use super::{Gpu, Ram, output};
+
+    fn sysctl(name: &str) -> Option<String> {
+        let text = output("sysctl", &["-n", name])?;
+        Some(text.trim().to_owned()).filter(|t| !t.is_empty())
+    }
+
+    pub fn ram() -> Option<Ram> {
+        let total = sysctl("hw.memsize")?.parse().ok()?;
+        parse_ram(total, &output("vm_stat", &[])?)
+    }
+
+    /// Counts like the Activity Monitor: files that are only kept to open them faster are free.
+    fn parse_ram(total: u64, vm_stat: &str) -> Option<Ram> {
+        let page: u64 = vm_stat
+            .split_once("page size of ")?
+            .1
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()?;
+        let get = |name: &str| -> Option<u64> {
+            let line = vm_stat.lines().find(|l| l.starts_with(name))?;
+            let pages = line.rsplit_once(':')?.1.trim().trim_end_matches('.');
+            Some(pages.parse::<u64>().ok()? * page)
+        };
+        let apps = get("Anonymous pages:")?.saturating_sub(get("Pages purgeable:")?);
+        let used = apps + get("Pages wired down:")? + get("Pages occupied by compressor:")?;
+        Some(Ram {
+            total,
+            free: total.saturating_sub(used),
+        })
+    }
+
+    pub fn cpu() -> Option<String> {
+        sysctl("machdep.cpu.brand_string")
+    }
+
+    /// Apple's own chips have the graphics inside and share the RAM with it. On Macs with an Intel
+    /// processor, Ollama doesn't use the graphics card, so it would not help to show one.
+    pub fn gpus() -> Vec<Gpu> {
+        cpu()
+            .filter(|name| name.starts_with("Apple "))
+            .map(|name| Gpu { name, vram: None })
+            .into_iter()
+            .collect()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn ram_is_read() {
+            let text = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\n\
+                        Pages free:                                    6866.\n\
+                        Pages wired down:                                20.\n\
+                        Pages purgeable:                                  5.\n\
+                        \"Translation faults\":                    31111895901.\n\
+                        Anonymous pages:                                 25.\n\
+                        Pages stored in compressor:                     999.\n\
+                        Pages occupied by compressor:                    10.\n";
+            let expected = Ram {
+                total: 100 * 16384,
+                free: 50 * 16384,
+            };
+            assert_eq!(parse_ram(100 * 16384, text), Some(expected));
+            assert_eq!(parse_ram(100, "something else"), None);
+        }
+
+        #[test]
+        fn this_mac_is_known() {
+            assert!(cpu().is_some());
+            assert_eq!(gpus().len(), usize::from(cfg!(target_arch = "aarch64")));
         }
     }
 }
@@ -710,11 +894,21 @@ pub fn ollama_places() -> Vec<PathBuf> {
         .flatten()
         .collect()
     } else {
-        ["/usr/local/bin", "/usr/bin", "/opt/ollama/bin", "/snap/bin"]
-            .into_iter()
-            .map(PathBuf::from)
-            .chain(from("HOME", ".local/bin"))
-            .collect()
+        let mac = "Applications/Ollama.app/Contents/Resources";
+        [
+            "/usr/local/bin",
+            "/usr/bin",
+            "/opt/ollama/bin",
+            "/snap/bin",
+            // Homebrew on a Mac. Apps that are not opened in a terminal don't have it in the PATH.
+            "/opt/homebrew/bin",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .chain(from("HOME", ".local/bin"))
+        .chain([PathBuf::from("/").join(mac)])
+        .chain(from("HOME", mac))
+        .collect()
     }
 }
 
@@ -741,6 +935,7 @@ mod tests {
         let laptop = Room {
             ram: 8 * GB,
             vram: 0,
+            ..Room::default()
         };
         assert_eq!(laptop.fit(2 * GB), Fit::Good);
         assert_eq!(laptop.fit(9 * GB), Fit::TooBig);
@@ -751,6 +946,7 @@ mod tests {
         let gaming = Room {
             ram: 16 * GB,
             vram: 8 * GB,
+            ..Room::default()
         };
         assert_eq!(gaming.context(), 8192);
         assert_eq!(gaming.fit(6 * GB), Fit::Fast);
@@ -758,13 +954,15 @@ mod tests {
         let big = Room {
             ram: 64 * GB,
             vram: 0,
+            ..Room::default()
         };
         assert_eq!(big.fit(45 * GB), Fit::Slow);
         // The little memory of a chip inside the processor doesn't count.
         assert_eq!(
             Room {
                 ram: 8 * GB,
-                vram: GB
+                vram: GB,
+                ..Room::default()
             }
             .usable_vram(),
             0
@@ -794,11 +992,44 @@ mod tests {
             room(typed),
             Room {
                 ram: 32 * GB,
-                vram: 12 * GB
+                vram: 12 * GB,
+                ..Room::default()
             }
         );
         assert_eq!(Room::new(None, None, Correction::default()), None);
         assert!(Room::new(None, None, typed).is_some());
+    }
+
+    #[test]
+    fn apple_chips_share_the_ram() {
+        let room = |chip: &str, ram, correction| {
+            let computer = Computer {
+                cpu: Some(Cpu {
+                    name: chip.into(),
+                    threads: 8,
+                }),
+                ..Computer::default()
+            };
+            let ram = Ram {
+                total: ram * GB,
+                free: GB,
+            };
+            Room::new(Some(ram), Some(&computer), correction).unwrap()
+        };
+        let none = Correction::default();
+        let typed = Correction {
+            vram_gb: Some(16.0),
+            ..none
+        };
+        assert_eq!(room("Apple M3", 16, typed).vram, 0, "it is the same memory");
+        assert_eq!(room("Apple M3", 16, none).fit(9 * GB), Fit::Good);
+        assert_eq!(room("Apple M3", 32, none).fit(20 * GB), Fit::Slow);
+        assert_eq!(room("Apple M3 Pro", 36, none).fit(20 * GB), Fit::Good);
+        assert_eq!(room("Apple M3 Max", 64, none).fit(45 * GB), Fit::Good);
+        assert_eq!(
+            room("Intel Core i7-9750H", 64, none).fit(45 * GB),
+            Fit::Slow
+        );
     }
 
     #[test]

@@ -411,17 +411,17 @@ impl App {
                 match key.as_ref() {
                     keyboard::Key::Named(Named::Escape) => Some(Message::Escape),
                     keyboard::Key::Named(Named::F1) => Some(Message::Open(Page::Guide)),
-                    keyboard::Key::Character("k") if modifiers.control() => {
+                    keyboard::Key::Character("k") if modifiers.command() => {
                         Some(Message::FocusSearch)
                     }
-                    keyboard::Key::Character("o") if modifiers.control() => {
+                    keyboard::Key::Character("o") if modifiers.command() => {
                         Some(Message::PickFiles(None))
                     }
-                    keyboard::Key::Character(",") if modifiers.control() => {
+                    keyboard::Key::Character(",") if modifiers.command() => {
                         Some(Message::OpenSettings)
                     }
-                    keyboard::Key::Character("n") if modifiers.control() => Some(Message::NewChat),
-                    keyboard::Key::Character("b") if modifiers.control() => {
+                    keyboard::Key::Character("n") if modifiers.command() => Some(Message::NewChat),
+                    keyboard::Key::Character("b") if modifiers.command() => {
                         Some(Message::ToggleSidebar)
                     }
                     _ => None,

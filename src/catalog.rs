@@ -332,6 +332,7 @@ mod tests {
         let room = Room {
             ram: 8_200_000_000,
             vram: 0,
+            ..Room::default()
         };
         let of = |tag| room.fit(find(tag).unwrap().memory(4096));
         assert_eq!(of("llama3.2:3b-instruct-q4_K_M"), Fit::Good);
@@ -350,6 +351,7 @@ mod tests {
                 Room {
                     ram: ram * GB,
                     vram: vram * GB,
+                    ..Room::default()
                 },
                 4096,
             );
@@ -371,15 +373,28 @@ mod tests {
         let gamer = Room {
             ram: 16 * GB,
             vram: 12 * GB,
+            ..Room::default()
         };
         let best = picks(Shelf::Chat, gamer, gamer.context())[0];
         assert!(best.choice.bytes() < 12 * GB, "{}", best.choice.tag);
         let tiny = Room {
             ram: 4 * GB,
             vram: 0,
+            ..Room::default()
         };
         assert!(!picks(Shelf::Chat, tiny, 4096).is_empty());
-        assert!(picks(Shelf::Chat, Room { ram: GB, vram: 0 }, 4096).is_empty());
+        assert!(
+            picks(
+                Shelf::Chat,
+                Room {
+                    ram: GB,
+                    vram: 0,
+                    ..Room::default()
+                },
+                4096
+            )
+            .is_empty()
+        );
     }
 
     #[test]

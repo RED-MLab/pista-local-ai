@@ -44,6 +44,44 @@ const WINDOWS: &str = "$ErrorActionPreference = 'Stop'; \
      [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; \
      Invoke-RestMethod https://ollama.com/install.ps1 | Invoke-Expression";
 
+/// What a Mac runs. Ollama's script for the terminal would ask for a password there, only to add the
+/// `ollama` command, which this app doesn't need. So this gets the same download without it, and
+/// checks that it was signed by the makers of Ollama.
+const MAC: &str = r#"
+exec 2>&1
+set -e
+dir="$(mktemp -d)"
+trap 'rm -rf "$dir"' EXIT
+echo ">>> Downloading Ollama"
+curl -fL --progress-bar -o "$dir/ollama.zip" https://ollama.com/download/Ollama-darwin.zip
+echo ">>> Installing Ollama"
+ditto -xk "$dir/ollama.zip" "$dir/new"
+codesign --verify --deep --strict \
+    -R '=anchor apple generic and certificate leaf[subject.OU] = "3MU9H2V9Y9"' "$dir/new/Ollama.app"
+place=/Applications
+if [ ! -w "$place" ]; then
+    place="$HOME/Applications"
+    mkdir -p "$place"
+fi
+running=""
+if pgrep -x Ollama >/dev/null; then
+    running=yes
+    pkill -x Ollama || true
+    sleep 2
+fi
+# The old version comes back if the new one can't take its place.
+if [ -e "$place/Ollama.app" ]; then
+    mv "$place/Ollama.app" "$dir/old.app"
+fi
+if ! mv "$dir/new/Ollama.app" "$place/"; then
+    [ ! -e "$dir/old.app" ] || mv "$dir/old.app" "$place/Ollama.app"
+    exit 1
+fi
+if [ -n "$running" ]; then
+    open "$place/Ollama.app" --args hidden
+fi
+"#;
+
 /// The same for people who want to do it by hand.
 pub const BY_HAND: &str = if cfg!(windows) {
     "irm https://ollama.com/install.ps1 | iex"
@@ -71,7 +109,7 @@ pub struct Setup {
 impl Setup {
     pub fn new() -> Self {
         Setup {
-            step: if cfg!(windows) {
+            step: if cfg!(any(windows, target_os = "macos")) {
                 "Preparing".to_owned()
             } else {
                 "Waiting for your password".to_owned()
@@ -108,6 +146,9 @@ fn command() -> Command {
             "-Command",
             WINDOWS,
         ]);
+    } else if cfg!(target_os = "macos") {
+        command = Command::new("/bin/sh");
+        command.args(["-c", MAC]);
     } else {
         // Shows the system's own window for the password. The app never sees it.
         command = Command::new(if system::is_admin() { "env" } else { "pkexec" });

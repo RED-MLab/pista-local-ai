@@ -1,6 +1,6 @@
 //! The guide for people who are new to local AI. Its text is in `assets/guide.md`.
 
-use crate::store::Store;
+use crate::{store::Store, system::SHORTCUT_KEY};
 use iced::widget::markdown;
 
 pub struct Section {
@@ -22,7 +22,11 @@ impl Guide {
             self.sections = parts()
                 .map(|(title, text)| Section {
                     title,
-                    text: markdown::Content::parse(&text.replace("{folder}", &folder)),
+                    text: markdown::Content::parse(
+                        &text
+                            .replace("{folder}", &folder)
+                            .replace("Ctrl +", &format!("{SHORTCUT_KEY} +")),
+                    ),
                 })
                 .collect();
         }

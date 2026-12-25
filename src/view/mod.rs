@@ -87,7 +87,10 @@ fn info<'a>(words: &str) -> Element<'a, Message> {
 }
 
 /// The same for buttons at the bottom of the window.
-fn tip_above<'a>(content: impl Into<Element<'a, Message>>, words: &'a str) -> Element<'a, Message> {
+fn tip_above<'a>(
+    content: impl Into<Element<'a, Message>>,
+    words: impl text::IntoFragment<'a>,
+) -> Element<'a, Message> {
     tooltip(
         content,
         container(text(words).size(12))

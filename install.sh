@@ -6,6 +6,11 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
+# A Mac gets a real app instead of the files below.
+if [ "$(uname)" = Darwin ]; then
+    exec scripts/package-macos.sh --install
+fi
+
 if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ]; then
     echo "Please run this without sudo. It installs into your own home folder." >&2
     exit 1

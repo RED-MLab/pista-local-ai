@@ -29,7 +29,7 @@ You need [Rust](https://rustup.rs) 1.88 or newer, Git and a C compiler. Ollama i
 
 5. Open a pull request and say what changes for people who use the app.
 
-The code is in `src/`, and each file starts with a line that says what it does. Everything that is different on Windows and Linux is in `src/system.rs`.
+The code is in `src/`, and each file starts with a line that says what it does. Everything that is different on Windows, Linux and macOS is in `src/system.rs`.
 
 ## Add a model
 
@@ -46,4 +46,4 @@ The code is in `src/`, and each file starts with a line that says what it does. 
 
 1. Set the new version in `Cargo.toml`, run `cargo build`, and add a part for it to `CHANGELOG.md`.
 2. Commit and push.
-3. Push a tag with the same version, such as `v0.19.47`. GitHub builds and tests both systems and puts the downloads on the Releases page.
+3. Push a tag with the same version, such as `v0.19.47`. GitHub builds and tests all systems and puts the downloads on the Releases page.
