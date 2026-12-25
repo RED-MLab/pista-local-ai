@@ -228,7 +228,10 @@ pub fn picks(shelf: Shelf, room: Room, context: u32) -> Vec<Pick> {
     let fine = |limit: u64| {
         on_shelf
             .iter()
-            .filter(|(_, _, c)| c.bytes() <= limit && room.fit(c.memory(context)).is_fine())
+            .filter(|(_, _, c)| {
+                let needed = c.memory(context);
+                c.bytes() <= limit && room.fit(needed).is_fine() && room.is_quick(needed)
+            })
             // With the same knowledge, the smaller file is the better choice.
             .max_by_key(|(_, size, c)| (size.score, std::cmp::Reverse(c.bytes())))
             .copied()
@@ -364,6 +367,13 @@ mod tests {
                 "{shelf:?}: {bigger:?}"
             );
         }
+        // A graphics card with 12 GB is quick with models up to 14B, not with 27B.
+        let gamer = Room {
+            ram: 16 * GB,
+            vram: 12 * GB,
+        };
+        let best = picks(Shelf::Chat, gamer, gamer.context())[0];
+        assert!(best.choice.bytes() < 12 * GB, "{}", best.choice.tag);
         let tiny = Room {
             ram: 4 * GB,
             vram: 0,

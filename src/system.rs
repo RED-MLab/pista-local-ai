@@ -17,6 +17,9 @@ const SMALLEST_VRAM: u64 = 2_500_000_000;
 /// Graphics memory that the screen and other apps use.
 const VRAM_RESERVE: u64 = 700_000_000;
 
+/// From this much usable graphics memory on, good models fit into the card.
+const GOOD_VRAM: u64 = 7_000_000_000;
+
 /// A model that uses more normal RAM than this is slow, because the processor has to go through
 /// all of it for every word.
 const SLOW: u64 = 12_000_000_000;
@@ -152,6 +155,13 @@ impl Room {
         } else {
             4096
         }
+    }
+
+    /// Whether a model is as quick as people with a good graphics card expect. If much of it has
+    /// to stay outside the card, it is not faster than on a computer without one.
+    pub fn is_quick(self, needed: u64) -> bool {
+        let vram = self.usable_vram();
+        vram < GOOD_VRAM || needed.saturating_sub(vram) <= needed / 4
     }
 
     pub fn fit(self, needed: u64) -> Fit {
