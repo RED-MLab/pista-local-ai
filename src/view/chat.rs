@@ -1031,17 +1031,19 @@ fn composer(app: &App) -> Element<'_, Message> {
         .width(Fill)
         .padding(10);
 
-    let attach = container(tip_above(
-        button(container(Icon::Attach.size(17.0)).center(Fill))
-            .padding(0)
-            .width(36)
-            .height(36)
-            .style(theme::ghost_muted)
-            .on_press(Message::PickFiles(None)),
-        "Add documents or pictures  ·  Ctrl + O",
-    ))
-    .align_bottom(Fill)
-    .padding(10);
+    let clip = button(container(Icon::Attach.size(17.0)).center(Fill))
+        .padding(0)
+        .width(36)
+        .height(36)
+        .style(theme::ghost_muted)
+        .on_press(Message::PickFiles(None));
+    // The hint would cover the files that were just added.
+    let clip = if app.pending.is_empty() && app.reading == 0 {
+        tip_above(clip, "Add documents or pictures  ·  Ctrl + O")
+    } else {
+        clip.into()
+    };
+    let attach = container(clip).align_bottom(Fill).padding(10);
 
     let editing = app.editing.map(|_| {
         row![
