@@ -2,6 +2,7 @@
 
 use crate::{
     app::{App, Message, Page},
+    catalog,
     ollama::{ChatMessage, Event, Failure, Model, Problem},
     prompt::{shorten, system_prompt},
     server::Server,
@@ -139,6 +140,11 @@ impl App {
         self.models().iter().find(|m| m.name == *name)
     }
 
+    /// Whether a model understands pictures.
+    pub(crate) fn sees(&self, model: &str) -> bool {
+        catalog::sees(model)
+    }
+
     /// The chat on screen, if it has messages.
     pub(crate) fn conversation(&self) -> Option<(Id, &Conversation)> {
         match self.page {
@@ -202,6 +208,8 @@ impl App {
                     _ => {}
                 }
             }
+            // It can't answer while it is being installed.
+            Err(_) if self.setup.is_some() => self.models = Models::Offline,
             Err(failure) => {
                 let Some(failure) = self.offline(failure) else {
                     self.models = Models::Starting;
@@ -328,7 +336,7 @@ impl App {
         match self.models {
             Models::Ready(_) => Failure::other(
                 "No models yet",
-                "Get one on the Models page. The recommended ones fit in your RAM.",
+                "Get one on the Models page. It shows which ones suit this computer.",
             )
             .into(),
             _ => Notice {

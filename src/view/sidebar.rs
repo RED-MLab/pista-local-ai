@@ -3,7 +3,8 @@
 use super::{icon_button, labelled};
 use crate::{
     app::{App, Item, Message, Page, RENAME},
-    prompt::{Mode, shorten},
+    catalog::Shelf,
+    prompt::shorten,
     store::{Chat, Group},
     theme::{self, Icon},
     widget::{popover, smooth},
@@ -123,16 +124,16 @@ fn models_row(app: &App) -> Element<'_, Message> {
         .width(Fill)
         .padding([8, 14])
         .style(theme::sidebar_row(app.page == Page::Models))
-        .on_press(Message::ShowModels(mode_of(app)))
+        .on_press(Message::ShowModels(shelf(app)))
         .into()
 }
 
 /// The Models page opens with the models for the chat's mode.
-fn mode_of(app: &App) -> Mode {
+fn shelf(app: &App) -> Shelf {
     match app.page {
-        Page::Chat(id) => app.chat(id).map_or(app.draft.mode, |c| c.mode),
-        Page::Models => app.category,
-        _ => app.draft.mode,
+        Page::Chat(id) => app.chat(id).map_or(app.draft.mode, |c| c.mode).into(),
+        Page::Models => app.shelf,
+        _ => app.draft.mode.into(),
     }
 }
 

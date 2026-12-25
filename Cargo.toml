@@ -2,20 +2,45 @@
 name = "pista-local-ai"
 version = "1.0.0"
 edition = "2024"
-description = "A light, native Linux chat app for local Ollama models"
+rust-version = "1.88"
+description = "A light, native chat app for local AI models on Linux and Windows"
 license = "MIT"
 repository = "https://github.com/RED-MLab/pista-local-ai"
 
 [dependencies]
+base64 = "0.22"
 # Software rendering (tiny-skia) keeps memory use low and works without a GPU.
-iced = { version = "0.14", default-features = false, features = ["tiny-skia", "x11", "wayland", "tokio", "markdown", "advanced"] }
-# Stops Ollama politely, and also when the app crashes.
-libc = "0.2"
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "x11", "wayland", "tokio", "markdown", "advanced", "image-without-codecs"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif"] }
+pdf-extract = { version = "0.12.1", default-features = false }
+quick-xml = "0.43.0"
 # Plain HTTP to localhost only, so no TLS library is needed.
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["time", "rt"] }
+zip = { version = "9.7.3", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+# Stops Ollama politely, and also when the app crashes.
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+# Puts the icon and the version into the .exe file.
+winresource = "0.1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "net", "io-util", "rt-multi-thread"] }

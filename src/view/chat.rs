@@ -7,7 +7,9 @@ use crate::{
     chat::{INPUT, Job, MESSAGES, Models, Notice, Phase, Retry},
     ollama::{Model, Problem, short_name},
     prompt::{Mode, Tone, shorten},
+    setup::{self, Setup},
     store::{self, Id, Role},
+    system,
     theme::{self, Icon},
     widget::smooth,
 };
@@ -15,8 +17,8 @@ use iced::{
     Center, Element, Fill, FillPortion, Right, Shrink, Theme,
     keyboard::{Key, key::Named},
     widget::{
-        button, center, column, container, markdown, rich_text, right, row, rule, scrollable,
-        space, stack, text, text_editor, tooltip,
+        button, center, column, container, markdown, progress_bar, rich_text, right, row, rule,
+        scrollable, space, stack, text, text_editor, tooltip,
     },
 };
 
@@ -29,9 +31,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
     };
     // There is always something in the notice's place, so that the input stays the same widget
     // and keeps its focus.
-    let notice = match &app.notice {
-        Some(notice) => centered(app, notice_card(notice, app.copied.as_deref())),
-        None => space().into(),
+    let notice = match (&app.setup, &app.notice) {
+        (Some(setup), _) => centered(app, setup_card(setup)),
+        (None, Some(notice)) => centered(app, notice_card(notice, app.copied.as_deref())),
+        (None, None) => space().into(),
     };
     let composer = match app.page {
         Page::Models => space().into(),
@@ -117,7 +120,7 @@ fn header(app: &App) -> Element<'_, Message> {
 
 fn welcome(app: &App) -> Element<'_, Message> {
     let name = app.settings.name.trim();
-    let hello = match greeting(local_hour()) {
+    let hello = match greeting(system::local_hour()) {
         hello if name.is_empty() => hello.to_owned(),
         hello => format!("{hello}, {}", shorten(name, 30)),
     };
@@ -171,18 +174,6 @@ fn greeting(hour: u32) -> &'static str {
     }
 }
 
-/// The hour on the user's clock.
-fn local_hour() -> u32 {
-    // SAFETY: both pointers are valid, and `localtime_r` only writes to the second one.
-    let hour = unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut local: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&raw const now, &raw mut local);
-        local.tm_hour
-    };
-    hour.unsigned_abs()
-}
-
 /// A group's own page, with all its chats.
 fn group(app: &App, id: Id) -> Element<'_, Message> {
     let name = app.group(id).map_or("", |g| g.name.as_str());
@@ -234,20 +225,27 @@ fn group(app: &App, id: Id) -> Element<'_, Message> {
 }
 
 pub fn scroll<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
-    smooth(
-        scrollable(content)
-            .id(MESSAGES)
-            .on_scroll(Message::Scrolled)
-            .direction(scrollable::Direction::Vertical(
-                scrollable::Scrollbar::new()
-                    .width(8)
-                    .scroller_width(8)
-                    .margin(2),
-            ))
-            .style(theme::scrollbar)
-            .width(Fill)
-            .height(Fill),
-    )
+    smooth(page(content).on_scroll(Message::Scrolled))
+}
+
+/// The same for pages that don't care how far they are scrolled. They don't have to be made again
+/// for every step, so scrolling needs less work.
+pub fn quiet_scroll<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
+    smooth(page(content))
+}
+
+fn page<'a>(content: Element<'a, Message>) -> scrollable::Scrollable<'a, Message> {
+    scrollable(content)
+        .id(MESSAGES)
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new()
+                .width(8)
+                .scroller_width(8)
+                .margin(2),
+        ))
+        .style(theme::scrollbar)
+        .width(Fill)
+        .height(Fill)
 }
 
 fn messages(app: &App, id: Id) -> Element<'_, Message> {
@@ -496,9 +494,57 @@ fn separate_styles(spans: &mut [text::Span<'static, markdown::Uri>]) {
     }
 }
 
+/// How far the installation of Ollama is.
+fn setup_card(setup: &Setup) -> Element<'_, Message> {
+    let percent = setup.progress.map(|p| format!("{:.0}%", p * 100.0));
+    let words = column![
+        row![
+            text(format!("{}…", setup.step)).size(14).font(theme::BOLD),
+            space().width(Fill),
+        ]
+        .push(percent.map(|p| text(p).size(13).color(theme::LIGHT))),
+        progress_bar(0.0..=1.0, setup.progress.unwrap_or(0.0))
+            .girth(6)
+            .style(theme::progress),
+        text("This is the official installer from ollama.com. It can take a few minutes.")
+            .size(12)
+            .color(theme::MUTED),
+    ]
+    .spacing(8);
+    container(
+        container(words)
+            .padding(16)
+            .width(Fill)
+            .style(theme::outlined(theme::PANEL, theme::LINE, 14.0)),
+    )
+    .padding(iced::padding::bottom(10))
+    .into()
+}
+
 fn notice_card<'a>(notice: &'a Notice, copied: Option<&str>) -> Element<'a, Message> {
     let mut buttons = row![].spacing(8).align_y(Center);
-    if let Some(retry) = &notice.retry {
+    let install = match notice.failure.problem {
+        Problem::NotInstalled => Some("Install Ollama"),
+        Problem::NeedsUpdate => Some("Update Ollama"),
+        _ => None,
+    };
+    if let Some(label) = install {
+        buttons = buttons.push(
+            button(text(label).size(13))
+                .padding([7, 12])
+                .style(theme::choice(true))
+                .on_press(Message::InstallOllama),
+        );
+        if notice.failure.command.is_some() {
+            // It didn't work from here, so the website is the next best way.
+            buttons = buttons.push(
+                button(text("Open the website").size(13))
+                    .padding([7, 12])
+                    .style(theme::outline)
+                    .on_press(Message::OpenLink(setup::DOWNLOAD_PAGE.to_owned())),
+            );
+        }
+    } else if let Some(retry) = &notice.retry {
         let label = match (notice.failure.problem, retry) {
             (Problem::RamWarning, _) => "Load anyway",
             (Problem::NotRunning, _) => "Start Ollama",
@@ -625,7 +671,7 @@ fn pickers(app: &App) -> Element<'_, Message> {
         (None, Models::Ready(models)) if models.is_empty() => {
             labelled(Icon::Download, "Get a model")
                 .style(theme::outline)
-                .on_press(Message::ShowModels(mode))
+                .on_press(Message::ShowModels(mode.into()))
                 .into()
         }
         (None, Models::Ready(models)) => {
@@ -691,7 +737,7 @@ fn suggestions(app: &App) -> Option<Element<'_, Message>> {
             button(text("Get a model for this mode").size(12))
                 .padding([4, 10])
                 .style(theme::link)
-                .on_press(Message::ShowModels(mode)),
+                .on_press(Message::ShowModels(mode.into())),
         );
     } else {
         let label = format!("Good for {mode}:");
@@ -739,7 +785,6 @@ mod tests {
         assert_eq!(greeting(12), "Good afternoon");
         assert_eq!(greeting(23), "Good evening");
         assert_eq!(greeting(2), "Good evening");
-        assert!(local_hour() < 24);
     }
 
     #[test]

@@ -1,10 +1,13 @@
 //! Starting `ollama serve` in the background, and stopping it when the app closes.
 
-use crate::{ollama::Failure, prompt::shorten, store};
+use crate::{
+    ollama::Failure,
+    prompt::shorten,
+    system::{self, Leash},
+};
 use std::{
     fs::{self, File},
     io,
-    os::unix::{fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
@@ -15,29 +18,26 @@ const START_LIMIT: Duration = Duration::from_secs(30);
 /// How long it may take to stop before it is forced to.
 const STOP_LIMIT: Duration = Duration::from_secs(4);
 
-pub const INSTALL_COMMAND: &str = "curl -fsSL https://ollama.com/install.sh | sh";
-
-/// Where Ollama can be when the desktop's PATH doesn't include it.
-const PLACES: [&str; 4] = ["/usr/local/bin", "/usr/bin", "/opt/ollama/bin", "/snap/bin"];
-
-/// Finds the `ollama` program.
+/// Finds the `ollama` program, also when the PATH doesn't include it.
 pub fn find() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin"));
     std::env::split_paths(&path)
-        .chain(PLACES.map(PathBuf::from))
-        .chain(home)
-        .map(|dir| dir.join("ollama"))
-        .find(|file| is_program(file))
-}
-
-fn is_program(file: &Path) -> bool {
-    fs::metadata(file).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .chain(system::ollama_places())
+        .map(|dir| {
+            dir.join(if cfg!(windows) {
+                "ollama.exe"
+            } else {
+                "ollama"
+            })
+        })
+        .find(|file| system::is_program(file))
 }
 
 /// An `ollama serve` that this app started.
 pub struct Server {
     child: Child,
+    /// Ends Ollama and the programs that it started, if the system needs help with that.
+    leash: Option<Leash>,
     log: PathBuf,
     pub started: Instant,
     /// Whether it has answered yet.
@@ -48,7 +48,7 @@ impl Server {
     /// Starts `program serve`. What it prints goes to the file `log`.
     pub fn start(program: &Path, log: PathBuf) -> io::Result<Self> {
         if let Some(parent) = log.parent() {
-            store::create_private_dir(parent)?;
+            system::create_private_dir(parent)?;
         }
         let output = File::create(&log)?;
         let mut command = Command::new(program);
@@ -65,17 +65,11 @@ impl Server {
                 command.env(name, "1");
             }
         }
-        // SAFETY: `prctl` with these arguments only sets a flag of the new process, and it may be
-        // called between fork and exec.
-        unsafe {
-            command.pre_exec(|| {
-                // Linux stops Ollama for us if the app crashes or is killed.
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-                Ok(())
-            });
-        }
+        system::prepare(&mut command);
+        let child = command.spawn()?;
         Ok(Server {
-            child: command.spawn()?,
+            leash: Leash::new(&child).ok(),
+            child,
             log,
             started: Instant::now(),
             ready: false,
@@ -96,21 +90,14 @@ impl Server {
         })
     }
 
-    fn signal(&self, signal: libc::c_int) {
-        if let Ok(pid) = libc::pid_t::try_from(self.child.id()) {
-            // SAFETY: the process was not waited for yet, so the id still belongs to it.
-            unsafe { libc::kill(pid, signal) };
-        }
-    }
-
     fn is_running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
 
     /// Asks Ollama to stop and waits for it. Its models leave the RAM too.
     pub async fn stop(mut self) {
-        if self.is_running() {
-            self.signal(libc::SIGTERM);
+        if self.is_running() && !system::ask_to_stop(&self.child) {
+            return;
         }
         let start = Instant::now();
         while self.is_running() && start.elapsed() < STOP_LIMIT {
@@ -122,6 +109,8 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        // Its helpers go first, otherwise nobody would end them.
+        self.leash = None;
         if self.is_running() {
             let _ = self.child.kill();
             let _ = self.child.wait();
@@ -130,7 +119,9 @@ impl Drop for Server {
 }
 
 fn stopped(log: &str) -> Failure {
-    if log.contains("address already in use") {
+    let lower = log.to_lowercase();
+    // Linux says the first, Windows the second.
+    if lower.contains("address already in use") || lower.contains("only one usage of each socket") {
         return Failure::other(
             "Ollama could not start",
             "Another program already uses port 11434. Close it, then try again.",
@@ -146,9 +137,11 @@ fn stopped(log: &str) -> Failure {
     )
 }
 
-#[cfg(test)]
+// These use small shell scripts, which Windows doesn't have.
+#[cfg(all(test, unix))]
 pub(crate) mod tests {
     use super::*;
+    use crate::store;
 
     /// A small script that stands in for Ollama.
     pub(crate) fn fake(script: &str) -> (PathBuf, PathBuf) {
@@ -185,7 +178,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn it_runs_until_it_is_stopped() {
         let (program, log) = fake("echo \"$1 $OLLAMA_HOST $OLLAMA_NUM_PARALLEL\"; exec sleep 60");
-        assert!(is_program(&program) && !is_program(&log));
+        assert!(system::is_program(&program) && !system::is_program(&log));
         let mut server = Server::start(&program, log.clone()).unwrap();
         let pid = server.child.id();
         wait_for_log(&log, "serve 127.0.0.1:11434 1").await;

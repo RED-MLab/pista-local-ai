@@ -1,5 +1,6 @@
 //! Colours, fonts and widget styles. Orange is only ever used for thin outlines.
 
+use crate::system::Fit;
 use iced::{
     Background, Border, Color, Font, Shadow, Theme,
     border::Radius,
@@ -65,6 +66,23 @@ pub enum Icon {
     Models = 0xe061,
     Download = 0xe0b2,
     Sidebar = 0xe12a,
+    Info = 0xe0f9,
+    Help = 0xe082,
+    Attach = 0xe12d,
+    Image = 0xe0f6,
+    File = 0xe0cc,
+    Search = 0xe151,
+    Pin = 0xe259,
+    PinOff = 0xe2b6,
+    Again = 0xe145,
+    Cpu = 0xe0a9,
+    Ram = 0xe445,
+    Gpu = 0xe66a,
+    Disk = 0xe0ed,
+    Save = 0xe318,
+    Idea = 0xe1c2,
+    Brain = 0xe3c6,
+    Link = 0xe0b9,
 }
 
 impl Icon {
@@ -174,6 +192,13 @@ pub fn sidebar_row(selected: bool) -> impl Fn(&Theme, button::Status) -> button:
     }
 }
 
+/// A line that can be opened, inside a box.
+pub fn row(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = ghost(theme, status);
+    style.border.radius = 14.0.into();
+    style
+}
+
 /// One of a few buttons next to each other. The picked one has a thin orange outline.
 pub fn choice(picked: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
@@ -279,6 +304,20 @@ pub fn dropdown_arrow() -> pick_list::Handle<Font> {
         line_height: text::LineHeight::default(),
         shaping: text::Shaping::Basic,
     })
+}
+
+/// How well a model suits this computer, as a small label.
+pub fn badge(fit: Fit) -> impl Fn(&Theme) -> container::Style {
+    let (text, line) = match fit {
+        Fit::Fast => (WHITE, ORANGE),
+        Fit::Good => (WHITE, FAINT),
+        Fit::Slow => (MUTED, LINE),
+        Fit::Tight(_) | Fit::TooBig => (RED, RED.scale_alpha(0.4)),
+    };
+    move |theme| container::Style {
+        text_color: Some(text),
+        ..outlined(Color::TRANSPARENT, line, 9.0)(theme)
+    }
 }
 
 /// A soft line between two areas.

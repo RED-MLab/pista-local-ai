@@ -11,7 +11,7 @@ use crate::{
 };
 use iced::{
     Center, Element, Fill,
-    widget::{button, container, row, rule, space, text},
+    widget::{button, container, row, rule, space, text, tooltip},
 };
 
 impl App {
@@ -47,4 +47,24 @@ fn icon_button<'a>(icon: Icon) -> button::Button<'a, Message> {
         .width(28)
         .height(28)
         .style(theme::ghost_muted)
+}
+
+/// Shows an explanation while the mouse is over `content`.
+fn tip<'a>(content: impl Into<Element<'a, Message>>, words: String) -> Element<'a, Message> {
+    tooltip(
+        content,
+        container(text(words).size(12).line_height(1.4))
+            .max_width(300)
+            .padding([8, 12])
+            .style(theme::floating),
+        tooltip::Position::Bottom,
+    )
+    .gap(6)
+    .into()
+}
+
+/// A small (i) that explains something when the mouse is over it.
+fn info<'a>(words: &str) -> Element<'a, Message> {
+    let icon = container(Icon::Info.size(13.0).color(theme::MUTED)).padding(4);
+    tip(icon, words.to_owned())
 }

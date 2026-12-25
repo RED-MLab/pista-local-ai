@@ -10,7 +10,10 @@
 //!
 //! Only the chat that is open has its messages in memory.
 
-use crate::prompt::{Mode, Tone};
+use crate::{
+    prompt::{Mode, Tone},
+    system::{self, Correction},
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fmt, fs, io,
@@ -35,6 +38,8 @@ pub struct Settings {
     pub timeout_minutes: u64,
     pub sidebar_hidden: bool,
     pub width: Width,
+    /// RAM and graphics memory that the user typed in.
+    pub hardware: Correction,
 }
 
 /// How wide the column with the messages may become.
@@ -78,6 +83,7 @@ impl Default for Settings {
             timeout_minutes: 5,
             sidebar_hidden: false,
             width: Width::default(),
+            hardware: Correction::default(),
         }
     }
 }
@@ -173,11 +179,10 @@ impl Store {
         Store { dir }
     }
 
-    /// `~/.local/share/pista-local-ai`. The app was called Local Chat before, so on the first start
+    /// `~/.local/share/pista-local-ai`, or `%LOCALAPPDATA%\pista-local-ai` on Windows. The app was called Local Chat before, so on the first start
     /// the chats and settings move over from the old folder.
     pub fn default_dir() -> PathBuf {
-        let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
-        let data = home.join(".local/share");
+        let data = system::data_dir();
         move_old_data(&data.join("local-chat"), data.join("pista-local-ai"))
     }
 
@@ -277,7 +282,7 @@ impl Store {
     fn write<T: Serialize>(&self, name: &str, value: &T) -> io::Result<()> {
         let path = self.dir.join(name);
         if let Some(parent) = path.parent() {
-            create_private_dir(parent)?;
+            system::create_private_dir(parent)?;
         }
         let temp = path.with_extension("tmp");
         fs::write(&temp, serde_json::to_vec_pretty(value)?)?;
@@ -295,15 +300,6 @@ fn move_old_data(old: &Path, new: PathBuf) -> PathBuf {
         // Keep using the old folder, so that nothing seems to be lost. The next start tries again.
         Err(_) => old.to_owned(),
     }
-}
-
-/// Chats are personal, so only the user may open the folder.
-pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
 }
 
 fn read<T: DeserializeOwned>(path: &Path) -> io::Result<T> {

@@ -1,77 +1,44 @@
-//! The Models page: downloads, installed models and popular ones to install.
+//! The Models page: this computer, downloads, installed models and what to install.
 
-use super::{chat::mode_icon, icon_button};
+use super::{chat::mode_icon, icon_button, info, labelled};
 use crate::{
     app::{App, Message},
-    catalog::{self, Choice, FAMILIES, Family, Fit, Size},
+    catalog::{self, Choice, FAMILIES, Family, Pick, Shelf, Size},
     chat::Models,
     downloads::Download,
-    ollama::{Model, bytes, short_name},
-    prompt::Mode,
+    ollama::{Model, Problem, bytes, short_name},
+    prompt::shorten,
+    system::{Fit, Room},
     theme::{self, Icon},
 };
 use iced::{
     Center, Element, Fill,
-    widget::{Column, button, column, container, progress_bar, row, space, text},
+    widget::{Column, button, column, container, progress_bar, row, space, text, text_input},
 };
-use std::path::Path;
+
+const LIBRARY: &str = "https://ollama.com/library";
 
 pub fn view(app: &App) -> Element<'_, Message> {
-    let mut page = column![
-        column![
-            text("Models").size(24).font(theme::BOLD),
-            text(this_computer(app)).size(13).color(theme::MUTED),
-        ]
-        .spacing(6),
-    ]
-    .spacing(28);
+    let mut page = column![title(app), this_computer(app)].spacing(28);
 
     if !app.downloads.is_empty() {
         let list = app.downloads.iter().map(downloading);
         page = page.push(section("Downloading", None, Column::with_children(list)));
     }
-    page = page.push(section("Installed", None, installed(app)));
-
-    let tabs = row(Mode::ALL.map(|mode| {
-        button(
-            row![mode_icon(mode).size(13.0), text(label(mode)).size(14)]
-                .spacing(8)
-                .align_y(Center),
-        )
-        .padding([8, 14])
-        .style(theme::sidebar_row(app.category == mode))
-        .on_press(Message::ShowModels(mode))
-        .into()
-    }))
-    .spacing(6);
     page = page.push(section(
-        "Get more models",
-        Some(
-            "Click a version to install it. q4_K_M is the best choice for most laptops. \
-             q5_K_M and q8_0 are a little more exact, but bigger and slower.",
-        ),
-        column![tabs],
+        "Installed",
+        Some("Models on your disk. The chat page has a menu to switch between them."),
+        installed(app),
     ));
-
-    // Without the RAM there is no advice, so everything is in the first list.
-    let total = app.ram.map_or(u64::MAX, |r| r.total);
-    let good = families(app, total, true);
-    let bad = families(app, total, false);
-    if !good.is_empty() {
-        page = page.push(section(
-            "Recommended",
-            Some("These fit in your RAM and leave room for other apps."),
-            Column::with_children(good),
-        ));
-    }
-    if !bad.is_empty() {
-        page = page.push(section(
-            "Not recommended",
-            Some("These are too big for this computer. They can be very slow or not start at all."),
-            Column::with_children(bad),
-        ));
-    }
-    super::chat::scroll(
+    page = page.push(section(
+        "Get models",
+        Some(
+            "A model is the brain that answers you. Bigger ones know more but need more memory. \
+             Everything is free, and after the download it works without the internet.",
+        ),
+        get_models(app),
+    ));
+    super::chat::quiet_scroll(
         container(container(page.padding(iced::padding::bottom(32))).max_width(820))
             .center_x(Fill)
             .padding([0, 24])
@@ -79,24 +46,22 @@ pub fn view(app: &App) -> Element<'_, Message> {
     )
 }
 
-/// What the modes are called here.
-fn label(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Normal => "Chat",
-        Mode::Code => "Code",
-        Mode::Education => "Education",
-    }
+fn title(app: &App) -> Element<'_, Message> {
+    let title = text("Models").size(24).font(theme::BOLD);
+    let problem = app.notice.as_ref().map(|n| n.failure.problem);
+    let install = (app.setup.is_none() && problem == Some(Problem::NotInstalled)).then(|| {
+        labelled(Icon::Download, "Install Ollama first")
+            .style(theme::choice(true))
+            .on_press(Message::InstallOllama)
+    });
+    row![title, space().width(Fill)]
+        .push(install)
+        .align_y(Center)
+        .into()
 }
 
-fn this_computer(app: &App) -> String {
-    match app.ram {
-        Some(ram) => format!(
-            "This computer has {} of RAM. {} is free right now.",
-            bytes(ram.total),
-            bytes(ram.free)
-        ),
-        None => "The size of this computer's RAM is not known.".to_owned(),
-    }
+fn small<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    text(label).size(12)
 }
 
 fn section<'a>(
@@ -104,14 +69,11 @@ fn section<'a>(
     help: Option<&'a str>,
     content: Column<'a, Message>,
 ) -> Element<'a, Message> {
-    column![
-        column![text(title).size(16).font(theme::BOLD)]
-            .push(help.map(|h| text(h).size(13).color(theme::MUTED)))
-            .spacing(4),
-        content.spacing(10),
-    ]
-    .spacing(12)
-    .into()
+    let title = row![text(title).size(16).font(theme::BOLD)]
+        .push(help.map(info))
+        .spacing(6)
+        .align_y(Center);
+    column![title, content.spacing(10)].spacing(10).into()
 }
 
 fn card<'a>(content: impl Into<Element<'a, Message>>) -> container::Container<'a, Message> {
@@ -119,6 +81,121 @@ fn card<'a>(content: impl Into<Element<'a, Message>>) -> container::Container<'a
         .width(Fill)
         .padding(16)
         .style(theme::outlined(theme::SIDEBAR, theme::LINE, 14.0))
+}
+
+/// What was found in the computer, with boxes to correct it.
+fn this_computer(app: &App) -> Element<'_, Message> {
+    let tile = |icon: Icon, name: &'static str, value: String, detail: String| {
+        column![
+            row![
+                icon.size(13.0).color(theme::MUTED),
+                small(name).color(theme::MUTED)
+            ]
+            .spacing(7)
+            .align_y(Center),
+            text(value).size(14).font(theme::BOLD),
+            small(detail).color(theme::MUTED),
+        ]
+        .spacing(4)
+        .width(Fill)
+    };
+    let unknown = || "Not known".to_owned();
+    let looking = app.computer.is_none();
+    let computer = app.computer.as_ref();
+    let typed = app.settings.hardware;
+    let room = app.room();
+
+    let ram = tile(
+        Icon::Ram,
+        "Memory (RAM)",
+        room.map_or_else(unknown, |r| bytes(r.ram)),
+        match (typed.ram_gb, app.ram) {
+            (Some(_), _) => "Typed in by you".to_owned(),
+            (None, Some(ram)) => format!("{} free now", bytes(ram.free)),
+            (None, None) => "Please type it in".to_owned(),
+        },
+    );
+    let gpu = computer.and_then(|c| c.gpu.as_ref());
+    let own = room.is_some_and(|r| r.usable_vram() > 0);
+    let graphics = tile(
+        Icon::Gpu,
+        "Graphics",
+        match (room.filter(|_| own), gpu) {
+            (Some(room), _) => bytes(room.vram),
+            (None, Some(_)) => "Shares the RAM".to_owned(),
+            (None, None) if looking => "Looking…".to_owned(),
+            (None, None) => "None found".to_owned(),
+        },
+        gpu.map_or_else(
+            || "Models use the processor".to_owned(),
+            |g| shorten(&g.name, 34),
+        ),
+    );
+    let cpu = computer.and_then(|c| c.cpu.as_ref());
+    let processor = tile(
+        Icon::Cpu,
+        "Processor",
+        cpu.map_or_else(unknown, |c| format!("{} threads", c.threads)),
+        cpu.map_or_else(String::new, |c| shorten(&c.name, 34)),
+    );
+    let disk = computer.and_then(|c| c.disk);
+    let disk = tile(
+        Icon::Disk,
+        "Disk",
+        disk.map_or_else(unknown, |d| format!("{} free", bytes(d))),
+        "Models are kept here".to_owned(),
+    );
+
+    let heading = row![
+        text("This computer").size(16).font(theme::BOLD),
+        info(
+            "Models run fastest inside the memory of a graphics card. Without one they use the \
+             normal RAM and the processor, which works too, only slower. The labels on this page \
+             are made for these numbers.",
+        ),
+        space().width(Fill),
+        button(small("Not right?"))
+            .padding([4, 10])
+            .style(theme::link)
+            .on_press(Message::EditHardware),
+    ]
+    .spacing(6)
+    .align_y(Center);
+    let mut content = column![row![ram, graphics, processor, disk].spacing(16)].spacing(16);
+    if let Some((ram, vram)) = &app.hardware {
+        let field = |hint, value, message: fn(String) -> Message| {
+            text_input(hint, value)
+                .on_input(message)
+                .on_submit(Message::SaveHardware)
+                .size(13)
+                .padding([8, 10])
+                .style(theme::input)
+        };
+        content = content.push(
+            column![
+                small(if cfg!(windows) {
+                    "Type the numbers in GB. Task Manager shows them under Performance. Empty \
+                     boxes use what the app found."
+                } else {
+                    "Type the numbers in GB. Your system's settings show them under About. Empty \
+                     boxes use what the app found."
+                })
+                .color(theme::MUTED),
+                row![
+                    field("RAM, like 16", ram, Message::HardwareRam),
+                    field("Graphics memory, like 8, or 0", vram, Message::HardwareVram),
+                    button(text("Save").size(13))
+                        .padding([8, 14])
+                        .style(theme::outline)
+                        .on_press(Message::SaveHardware),
+                ]
+                .spacing(8)
+                .align_y(Center),
+            ]
+            .spacing(8),
+        );
+    }
+    column![heading, card(content)].spacing(10).into()
 }
 
 fn downloading(download: &Download) -> Element<'_, Message> {
@@ -131,11 +208,12 @@ fn downloading(download: &Download) -> Element<'_, Message> {
         ));
     }
     if let Some(speed) = download.speed.filter(|_| download.step == "Downloading") {
-        facts.push(if speed == 0 {
-            "waiting for the internet".to_owned()
+        if speed == 0 {
+            facts.push("waiting for the internet".to_owned());
         } else {
-            format!("{:.1} MB/s", speed as f64 / 1e6)
-        });
+            facts.push(format!("{:.1} MB/s", speed as f64 / 1e6));
+            facts.extend(download.time_left());
+        }
     }
     let words = column![
         row![
@@ -146,7 +224,7 @@ fn downloading(download: &Download) -> Element<'_, Message> {
         progress_bar(0.0..=1.0, download.progress())
             .girth(6)
             .style(theme::progress),
-        text(facts.join("  ·  ")).size(12).color(theme::MUTED),
+        small(facts.join("  ·  ")).color(theme::MUTED),
     ]
     .spacing(8)
     .width(Fill);
@@ -160,10 +238,11 @@ fn downloading(download: &Download) -> Element<'_, Message> {
 fn installed(app: &App) -> Column<'_, Message> {
     let hint = |label| column![text(label).size(13).color(theme::MUTED)];
     match &app.models {
+        _ if app.setup.is_some() => hint("Ollama is being installed…"),
         Models::Unknown | Models::Starting => hint("Starting Ollama…"),
         Models::Offline => hint("Your models are shown here when Ollama is running."),
         Models::Ready(models) if models.is_empty() => hint(
-            "No models yet. Pick one below, the recommended ones fit in your RAM.",
+            "No models yet. Start with “Best for this computer” below.",
         )
         .push(hidden_models(app).then(|| {
             text(
@@ -178,35 +257,41 @@ fn installed(app: &App) -> Column<'_, Message> {
     }
 }
 
-/// Ollama's installer can set up a service with its own user and its own folder for models. An
-/// Ollama that this app started doesn't see them.
+/// On Linux, Ollama's installer can set up a service with its own user and its own folder for
+/// models. An Ollama that this app started doesn't see them.
 fn hidden_models(app: &App) -> bool {
-    app.server.is_some() && Path::new("/usr/share/ollama/.ollama/models").exists()
+    app.server.is_some() && std::path::Path::new("/usr/share/ollama/.ollama/models").exists()
 }
 
 fn on_disk<'a>(app: &'a App, model: &'a Model) -> Element<'a, Message> {
-    let needs = bytes(catalog::ram_needed(model.size));
+    let needs = catalog::memory_needed(model.size, app.client.context);
     let facts = format!(
-        "{}  ·  needs {needs} RAM  ·  {}",
+        "{}  ·  needs {} of memory  ·  {}",
         bytes(model.size),
+        bytes(needs),
         model.name
     );
     let delete = icon_button(Icon::Trash).on_press_maybe(
         (!app.is_busy_with(&model.name)).then(|| Message::AskDeleteModel(model.clone())),
     );
+    let sees = app.sees(&model.name);
     card(
         row![
             mode_icon(catalog::category(&model.name))
                 .size(16.0)
                 .color(theme::MUTED),
             column![
-                text(short_name(&model.name)).size(14).font(theme::BOLD),
-                text(facts).size(12).color(theme::MUTED),
+                row![text(short_name(&model.name)).size(14).font(theme::BOLD)]
+                    .push(sees.then(|| Icon::Image.size(12.0).color(theme::MUTED)))
+                    .spacing(8)
+                    .align_y(Center),
+                small(facts).color(theme::MUTED),
             ]
             .spacing(4)
             .width(Fill),
-            delete,
         ]
+        .push(app.room().map(|room| badge(room.fit(needs))))
+        .push(delete)
         .spacing(14)
         .align_y(Center),
     )
@@ -214,102 +299,353 @@ fn on_disk<'a>(app: &'a App, model: &'a Model) -> Element<'a, Message> {
     .into()
 }
 
-/// The models of the open category that fit, or the ones that don't.
-fn families(app: &App, total: u64, fitting: bool) -> Vec<Element<'_, Message>> {
-    let shown = |choice: &&Choice| (catalog::fit(choice.ram(), total) == Fit::Good) == fitting;
-    let in_category = FAMILIES.iter().filter(|f| f.category == app.category);
-    in_category
-        .filter_map(|family| {
-            let sizes: Vec<_> = family
-                .sizes
-                .iter()
-                .filter_map(|size| {
-                    let choices: Vec<_> = size.options.iter().filter(shown).collect();
-                    (!choices.is_empty()).then(|| size_row(app, size, choices, total))
-                })
-                .collect();
-            (!sizes.is_empty()).then(|| family_card(family, sizes))
-        })
-        .collect()
+fn badge<'a>(fit: Fit) -> Element<'a, Message> {
+    super::tip(
+        container(small(fit.label()))
+            .padding([2, 8])
+            .style(theme::badge(fit)),
+        fit.explain(),
+    )
 }
 
-fn family_card<'a>(family: &'a Family, sizes: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    card(
-        column![
-            column![
-                text(&family.name).size(15).font(theme::BOLD),
-                text(&family.about).size(13).color(theme::MUTED),
-            ]
-            .spacing(3),
-            Column::with_children(sizes).spacing(8),
-        ]
-        .spacing(12),
+fn get_models(app: &App) -> Column<'_, Message> {
+    let search = text_input(
+        "Search, or type any model name from ollama.com",
+        &app.model_search,
     )
+    .on_input(Message::SearchModels)
+    .size(14)
+    .padding([10, 14])
+    .style(theme::input);
+    let line = row![
+        search,
+        super::tip(
+            labelled(Icon::Link, "All models")
+                .style(theme::outline)
+                .on_press(Message::OpenLink(LIBRARY.to_owned())),
+            "Opens ollama.com. Copy the name of a model and type it here.".to_owned(),
+        ),
+    ]
+    .spacing(8)
+    .align_y(Center);
+    let words = app.model_search.trim().to_lowercase();
+    if !words.is_empty() {
+        return found(app, &words, column![line]);
+    }
+
+    let tabs = row(Shelf::ALL.map(|shelf| {
+        button(
+            row![shelf_icon(shelf).size(13.0), text(shelf.label()).size(14)]
+                .spacing(8)
+                .align_y(Center),
+        )
+        .padding([8, 14])
+        .style(theme::sidebar_row(app.shelf == shelf))
+        .on_press(Message::ShowModels(shelf))
+        .into()
+    }))
+    .push(info(match app.shelf {
+        Shelf::Chat => "For questions, writing, ideas and translations.",
+        Shelf::Code => "Trained on program code. They write, explain and fix it.",
+        Shelf::Education => "Good at reasoning step by step, for maths and studying.",
+        Shelf::Vision => {
+            "These understand pictures. Attach a photo or a screenshot and ask about it. They \
+             can also chat."
+        }
+    }))
+    .spacing(6)
+    .align_y(Center);
+    let mut list = column![line, tabs];
+
+    let context = app.client.context;
+    match app.room() {
+        Some(room) => {
+            let picks = catalog::picks(app.shelf, room, context);
+            if picks.is_empty() {
+                list = list.push(
+                    text(
+                        "Nothing here suits this computer well. Small models from another tab may \
+                         still work.",
+                    )
+                    .size(13)
+                    .color(theme::MUTED),
+                );
+            } else {
+                let picks = picks.into_iter().map(|p| pick_card(app, p, room));
+                list = list.push(row(picks).spacing(10));
+            }
+        }
+        None => {
+            list = list.push(
+                text("Type in your RAM above, then the app can recommend models.")
+                    .size(13)
+                    .color(theme::MUTED),
+            );
+        }
+    }
+
+    let mut on_shelf: Vec<_> = FAMILIES
+        .iter()
+        // Pictures are also understood by some models from the other tabs.
+        .filter(|f| {
+            f.category == app.shelf
+                || (app.shelf == Shelf::Vision && f.sizes.iter().any(|s| s.vision))
+        })
+        .collect();
+    // What doesn't run well here comes last.
+    on_shelf.sort_by_key(|f| best_fit(app, f).is_some_and(|fit| !fit.is_fine()));
+    for family in on_shelf {
+        list = list.push(family_card(app, family));
+    }
+    list
+}
+
+fn shelf_icon(shelf: Shelf) -> Icon {
+    match shelf {
+        Shelf::Vision => Icon::Image,
+        other => mode_icon(other.mode()),
+    }
+}
+
+/// The models that match what was typed, and a button for names that are not in the list.
+fn found<'a>(app: &'a App, words: &str, mut list: Column<'a, Message>) -> Column<'a, Message> {
+    let matches = |family: &&Family| {
+        let texts = [&family.name, &family.about];
+        let tags = family.sizes.iter().flat_map(|s| &s.options).map(|c| &c.tag);
+        words.split_whitespace().all(|word| {
+            texts
+                .into_iter()
+                .chain(tags.clone())
+                .any(|t| t.to_lowercase().contains(word))
+        })
+    };
+    let mut nothing = true;
+    for family in FAMILIES.iter().filter(matches) {
+        nothing = false;
+        list = list.push(family_card(app, family));
+    }
+    let typed = app.model_search.trim();
+    if is_model_name(typed) && catalog::find(typed).is_none() {
+        let known = app.download(typed).is_some() || app.models().iter().any(|m| m.name == typed);
+        let ready = matches!(app.models, Models::Ready(_)) && !known;
+        list = list.push(card(
+            row![
+                column![
+                    text(format!("Get “{}”", shorten(typed, 60)))
+                        .size(14)
+                        .font(theme::BOLD),
+                    small(
+                        "Looks for exactly this name in Ollama's library. The app can't know its \
+                         size before, so check it on the website first."
+                    )
+                    .color(theme::MUTED),
+                ]
+                .spacing(4)
+                .width(Fill),
+                labelled(Icon::Download, "Install")
+                    .style(theme::outline)
+                    .on_press_maybe(ready.then(|| Message::Install(typed.to_owned()))),
+            ]
+            .spacing(14)
+            .align_y(Center),
+        ));
+    } else if nothing {
+        list = list.push(
+            text("Nothing found. Try a shorter word.")
+                .size(13)
+                .color(theme::MUTED),
+        );
+    }
+    list
+}
+
+/// Names look like `mistral`, `qwen3:4b` or `hf.co/someone/model:Q4_K_M`.
+fn is_model_name(text: &str) -> bool {
+    text.len() > 1
+        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-/:".contains(c))
+}
+
+/// A recommendation with its install button.
+fn pick_card<'a>(app: &'a App, pick: Pick, room: Room) -> Element<'a, Message> {
+    let Pick {
+        title,
+        family,
+        size,
+        choice,
+    } = pick;
+    let fit = room.fit(choice.memory(app.client.context));
+    let words = column![
+        small(title).color(theme::MUTED),
+        row![
+            text(format!("{} {}", family.name, size.size))
+                .size(16)
+                .font(theme::BOLD),
+            badge(fit),
+        ]
+        .spacing(8)
+        .align_y(Center),
+        text(&family.about).size(13).color(theme::LIGHT),
+        space().height(2),
+        row![
+            install_button(app, size, choice),
+            small(format!("{} download", bytes(choice.bytes()))).color(theme::MUTED),
+        ]
+        .spacing(10)
+        .align_y(Center),
+    ]
+    .spacing(7);
+    container(words)
+        .width(Fill)
+        .padding(16)
+        .style(theme::outlined(theme::SIDEBAR, theme::ORANGE, 14.0))
+        .into()
+}
+
+fn install_button<'a>(app: &'a App, size: &Size, choice: &'a Choice) -> Element<'a, Message> {
+    let installed = choice.installed(size, app.models()).is_some();
+    let (icon, label) = match app.download(&choice.tag) {
+        Some(download) => (Icon::Download, download.percent()),
+        None if installed => (Icon::Check, "Installed".to_owned()),
+        None => (Icon::Download, "Install".to_owned()),
+    };
+    let ready =
+        matches!(app.models, Models::Ready(_)) && !installed && app.download(&choice.tag).is_none();
+    button(
+        row![icon.size(12.0), text(label).size(13)]
+            .spacing(7)
+            .align_y(Center),
+    )
+    .padding([6, 12])
+    .style(theme::outline)
+    .on_press_maybe(ready.then(|| Message::Install(choice.tag.clone())))
     .into()
 }
 
-fn size_row<'a>(
-    app: &'a App,
-    size: &'a Size,
-    choices: Vec<&'a Choice>,
-    total: u64,
-) -> Element<'a, Message> {
-    let empty = 3usize.saturating_sub(choices.len());
-    let mut line = row![text(&size.size).size(14).font(theme::BOLD).width(44)]
-        .spacing(8)
-        .align_y(Center);
-    for choice in choices {
-        line = line.push(version(app, size, choice, total));
-    }
-    // Every row has the same columns.
-    for _ in 0..empty {
-        line = line.push(space().width(Fill));
-    }
-    line.into()
+/// How well the version runs that suits this computer best.
+fn best_fit(app: &App, family: &Family) -> Option<Fit> {
+    let room = app.room()?;
+    let choices = family.sizes.iter().flat_map(|s| &s.options);
+    choices
+        .map(|c| room.fit(c.memory(app.client.context)))
+        .min_by_key(|fit| match fit {
+            Fit::Fast => 0,
+            Fit::Good => 1,
+            Fit::Slow => 2,
+            Fit::Tight(_) => 3,
+            Fit::TooBig => 4,
+        })
 }
 
-/// One version of a model. A click installs it.
-fn version<'a>(
-    app: &'a App,
-    size: &'a Size,
-    choice: &'a Choice,
-    total: u64,
-) -> Element<'a, Message> {
-    let installed = choice.installed(size, app.models()).is_some();
-    let download = app.download(&choice.tag);
-    let state: Element<'_, Message> = match download {
-        Some(download) => text(download.percent()).size(12).into(),
-        None if installed => Icon::Check.size(13.0).into(),
-        None => Icon::Download.size(13.0).into(),
-    };
-    let reason = match catalog::fit(choice.ram(), total) {
-        Fit::Good => None,
-        Fit::Tight(left) => Some(format!("Leaves only {} free", bytes(left))),
-        Fit::TooBig => Some(format!("More than your {}", bytes(total))),
-    };
-    let status = if installed {
-        "Installed".to_owned()
+/// One line for a model. A click shows its versions.
+fn family_card<'a>(app: &'a App, family: &'static Family) -> Element<'a, Message> {
+    let open = app.family == Some(family.name.as_str());
+    let best = best_fit(app, family);
+    let sizes: Vec<_> = family.sizes.iter().map(|s| s.size.as_str()).collect();
+    let sees = family.sizes.iter().any(|s| s.vision);
+    let arrow = if open {
+        Icon::ChevronDown
     } else {
-        format!("{} download", bytes(choice.bytes()))
+        Icon::ChevronRight
     };
-    let small = |label: String| text(label).size(12);
-    let words = column![
+    let head = button(
         row![
-            text(&choice.quant).size(13).font(theme::BOLD),
-            space().width(Fill),
-            state
+            arrow.size(14.0).color(theme::MUTED),
+            column![
+                row![text(&family.name).size(14).font(theme::BOLD)]
+                    .push(sees.then(|| Icon::Image.size(12.0).color(theme::MUTED)))
+                    .push(
+                        family
+                            .thinks
+                            .then(|| Icon::Brain.size(12.0).color(theme::MUTED))
+                    )
+                    .push(small(sizes.join("  ")).color(theme::MUTED))
+                    .spacing(8)
+                    .align_y(Center),
+                text(&family.about).size(13).color(theme::MUTED),
+            ]
+            .spacing(3)
+            .width(Fill),
         ]
+        .push(best.map(badge))
+        .spacing(12)
         .align_y(Center),
-        small(status).color(theme::MUTED),
-        small(format!("{} RAM", bytes(choice.ram()))).color(theme::LIGHT),
-    ]
-    .push(reason.map(|r| small(r).color(theme::RED)))
-    .spacing(4);
-    let ready = matches!(app.models, Models::Ready(_)) && !installed && download.is_none();
-    button(words)
+    )
+    .width(Fill)
+    .padding([12, 16])
+    .style(theme::row)
+    .on_press(Message::ToggleFamily(&family.name));
+    let mut content = column![head];
+    if open {
+        let mut versions = column![].spacing(6);
+        for size in &family.sizes {
+            for choice in &size.options {
+                versions = versions.push(version(app, size, choice));
+            }
+        }
+        content = content
+            .push(container(versions).padding(iced::padding::left(42).right(14).bottom(12).top(2)));
+    }
+    container(content)
         .width(Fill)
-        .padding([10, 12])
-        .style(theme::outline)
-        .on_press_maybe(ready.then(|| Message::Install(choice.tag.clone())))
+        .style(theme::outlined(theme::SIDEBAR, theme::LINE, 14.0))
         .into()
+}
+
+fn version<'a>(app: &'a App, size: &'a Size, choice: &'a Choice) -> Element<'a, Message> {
+    let needs = choice.memory(app.client.context);
+    row![
+        text(&size.size).size(14).font(theme::BOLD).width(52),
+        row![
+            small(&choice.quant),
+            // One explanation for each kind of file is enough.
+            info(quant_help(&choice.quant)),
+        ]
+        .spacing(2)
+        .align_y(Center)
+        .width(96),
+        small(format!("{} download", bytes(choice.bytes())))
+            .color(theme::MUTED)
+            .width(120),
+        small(format!("{} of memory", bytes(needs)))
+            .color(theme::MUTED)
+            .width(Fill),
+    ]
+    .push(app.room().map(|room| badge(room.fit(needs))))
+    .push(container(install_button(app, size, choice)).width(104))
+    .spacing(10)
+    .align_y(Center)
+    .into()
+}
+
+fn quant_help(quant: &str) -> &'static str {
+    match quant {
+        "q4_K_M" => {
+            "Compressed to about a quarter. This is the best choice for most computers: small, \
+             quick and nearly as good as the original."
+        }
+        "q5_K_M" => "Compressed a little less. Slightly more exact, but bigger and slower.",
+        "q8_0" => {
+            "Compressed to half. Very close to the original, but about twice the size of q4. \
+             Good if you have memory to spare."
+        }
+        _ => "The version that the makers of the model recommend.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_names_are_recognised() {
+        for name in ["mistral", "qwen3:4b", "hf.co/bartowski/X-GGUF:Q4_K_M"] {
+            assert!(is_model_name(name), "{name}");
+        }
+        for text in ["", "a", "best for cooking", "-x", "qwen3?"] {
+            assert!(!is_model_name(text), "{text}");
+        }
+    }
 }

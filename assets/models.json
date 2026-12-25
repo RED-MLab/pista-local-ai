@@ -5,19 +5,90 @@
     "about": "Made by Meta for small computers. A good first model for everyday questions.",
     "sizes": [
       {
-        "size": "1B",
-        "options": [
+        "size": "1B", "score": 10, "options": [
           { "quant": "q4_K_M", "tag": "llama3.2:1b-instruct-q4_K_M", "download_gb": 0.808 },
           { "quant": "q5_K_M", "tag": "llama3.2:1b-instruct-q5_K_M", "download_gb": 0.912 },
           { "quant": "q8_0", "tag": "llama3.2:1b-instruct-q8_0", "download_gb": 1.3 }
         ]
       },
       {
-        "size": "3B",
-        "options": [
+        "size": "3B", "score": 25, "options": [
           { "quant": "q4_K_M", "tag": "llama3.2:3b-instruct-q4_K_M", "download_gb": 2.0 },
           { "quant": "q5_K_M", "tag": "llama3.2:3b-instruct-q5_K_M", "download_gb": 2.3 },
           { "quant": "q8_0", "tag": "llama3.2:3b-instruct-q8_0", "download_gb": 3.4 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Gemma 3",
+    "category": "chat",
+    "about": "Made by Google. Friendly, clear writing. The bigger sizes understand pictures.",
+    "sizes": [
+      {
+        "size": "1B", "score": 9, "options": [
+          { "quant": "q4_K_M", "tag": "gemma3:1b-it-q4_K_M", "download_gb": 0.806 },
+          { "quant": "q8_0", "tag": "gemma3:1b-it-q8_0", "download_gb": 1.1 }
+        ]
+      },
+      {
+        "size": "4B", "score": 35, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "gemma3:4b-it-q4_K_M", "download_gb": 3.4 },
+          { "quant": "q8_0", "tag": "gemma3:4b-it-q8_0", "download_gb": 5.0 }
+        ]
+      },
+      {
+        "size": "12B", "score": 55, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "gemma3:12b-it-q4_K_M", "download_gb": 8.2 },
+          { "quant": "q8_0", "tag": "gemma3:12b-it-q8_0", "download_gb": 13 }
+        ]
+      },
+      {
+        "size": "27B", "score": 68, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "gemma3:27b-it-q4_K_M", "download_gb": 17 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Qwen 3.5",
+    "category": "chat",
+    "about": "A strong all-rounder that also understands pictures and many languages.",
+    "thinks": true,
+    "sizes": [
+      {
+        "size": "0.8B", "score": 12, "vision": true, "options": [
+          { "quant": "q8_0", "tag": "qwen3.5:0.8b-q8_0", "download_gb": 1.0 }
+        ]
+      },
+      {
+        "size": "2B", "score": 28, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3.5:2b-q4_K_M", "download_gb": 1.9 },
+          { "quant": "q8_0", "tag": "qwen3.5:2b-q8_0", "download_gb": 2.7 }
+        ]
+      },
+      {
+        "size": "4B", "score": 45, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3.5:4b-q4_K_M", "download_gb": 3.3 },
+          { "quant": "q8_0", "tag": "qwen3.5:4b-q8_0", "download_gb": 5.2 }
+        ]
+      },
+      {
+        "size": "9B", "score": 60, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3.5:9b-q4_K_M", "download_gb": 6.6 },
+          { "quant": "q8_0", "tag": "qwen3.5:9b-q8_0", "download_gb": 10 }
+        ]
+      },
+      {
+        "size": "27B", "score": 78, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3.5:27b-q4_K_M", "download_gb": 17 },
+          { "quant": "q8_0", "tag": "qwen3.5:27b-q8_0", "download_gb": 30 }
+        ]
+      },
+      {
+        "size": "35B", "score": 76, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3.5:35b-a3b-q4_K_M", "download_gb": 22 },
+          { "quant": "q8_0", "tag": "qwen3.5:35b-a3b-q8_0", "download_gb": 39 }
         ]
       }
     ]
@@ -28,24 +99,21 @@
     "about": "Strong for its size and good in many languages.",
     "sizes": [
       {
-        "size": "3B",
-        "options": [
+        "size": "3B", "score": 24, "options": [
           { "quant": "q4_K_M", "tag": "qwen2.5:3b-instruct-q4_K_M", "download_gb": 1.9 },
           { "quant": "q5_K_M", "tag": "qwen2.5:3b-instruct-q5_K_M", "download_gb": 2.2 },
           { "quant": "q8_0", "tag": "qwen2.5:3b-instruct-q8_0", "download_gb": 3.3 }
         ]
       },
       {
-        "size": "7B",
-        "options": [
+        "size": "7B", "score": 40, "options": [
           { "quant": "q4_K_M", "tag": "qwen2.5:7b-instruct-q4_K_M", "download_gb": 4.7 },
           { "quant": "q5_K_M", "tag": "qwen2.5:7b-instruct-q5_K_M", "download_gb": 5.4 },
           { "quant": "q8_0", "tag": "qwen2.5:7b-instruct-q8_0", "download_gb": 8.1 }
         ]
       },
       {
-        "size": "14B",
-        "options": [
+        "size": "14B", "score": 52, "options": [
           { "quant": "q4_K_M", "tag": "qwen2.5:14b-instruct-q4_K_M", "download_gb": 9.0 },
           { "quant": "q5_K_M", "tag": "qwen2.5:14b-instruct-q5_K_M", "download_gb": 11 },
           { "quant": "q8_0", "tag": "qwen2.5:14b-instruct-q8_0", "download_gb": 16 }
@@ -54,52 +122,49 @@
     ]
   },
   {
-    "name": "Gemma 3",
+    "name": "Qwen 3",
     "category": "chat",
-    "about": "Made by Google. Friendly, clear writing.",
+    "about": "Good in many languages, and it can think before it answers.",
+    "thinks": true,
     "sizes": [
       {
-        "size": "1B",
-        "options": [
-          { "quant": "q4_K_M", "tag": "gemma3:1b-it-q4_K_M", "download_gb": 0.806 },
-          { "quant": "q8_0", "tag": "gemma3:1b-it-q8_0", "download_gb": 1.1 }
+        "size": "0.6B", "score": 6, "options": [
+          { "quant": "standard", "tag": "qwen3:0.6b", "download_gb": 0.523 }
         ]
       },
       {
-        "size": "4B",
-        "options": [
-          { "quant": "q4_K_M", "tag": "gemma3:4b-it-q4_K_M", "download_gb": 3.4 },
-          { "quant": "q8_0", "tag": "gemma3:4b-it-q8_0", "download_gb": 5.0 }
+        "size": "1.7B", "score": 15, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3:1.7b-q4_K_M", "download_gb": 1.4 }
         ]
       },
       {
-        "size": "12B",
-        "options": [
-          { "quant": "q4_K_M", "tag": "gemma3:12b-it-q4_K_M", "download_gb": 8.2 },
-          { "quant": "q8_0", "tag": "gemma3:12b-it-q8_0", "download_gb": 13 }
-        ]
-      }
-    ]
-  },
-  {
-    "name": "Gemma 2",
-    "category": "chat",
-    "about": "The earlier Gemma, still good at short, clear answers.",
-    "sizes": [
-      {
-        "size": "2B",
-        "options": [
-          { "quant": "q4_K_M", "tag": "gemma2:2b-instruct-q4_K_M", "download_gb": 1.7 },
-          { "quant": "q5_K_M", "tag": "gemma2:2b-instruct-q5_K_M", "download_gb": 1.9 },
-          { "quant": "q8_0", "tag": "gemma2:2b-instruct-q8_0", "download_gb": 2.8 }
+        "size": "4B", "score": 34, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3:4b-q4_K_M", "download_gb": 2.6 },
+          { "quant": "q8_0", "tag": "qwen3:4b-q8_0", "download_gb": 4.4 }
         ]
       },
       {
-        "size": "9B",
-        "options": [
-          { "quant": "q4_K_M", "tag": "gemma2:9b-instruct-q4_K_M", "download_gb": 5.8 },
-          { "quant": "q5_K_M", "tag": "gemma2:9b-instruct-q5_K_M", "download_gb": 6.6 },
-          { "quant": "q8_0", "tag": "gemma2:9b-instruct-q8_0", "download_gb": 9.8 }
+        "size": "8B", "score": 48, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3:8b-q4_K_M", "download_gb": 5.2 },
+          { "quant": "q8_0", "tag": "qwen3:8b-q8_0", "download_gb": 8.9 }
+        ]
+      },
+      {
+        "size": "14B", "score": 58, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3:14b-q4_K_M", "download_gb": 9.3 },
+          { "quant": "q8_0", "tag": "qwen3:14b-q8_0", "download_gb": 16 }
+        ]
+      },
+      {
+        "size": "30B", "score": 67, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3:30b-a3b-q4_K_M", "download_gb": 19 },
+          { "quant": "q8_0", "tag": "qwen3:30b-a3b-q8_0", "download_gb": 33 }
+        ]
+      },
+      {
+        "size": "32B", "score": 69, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3:32b-q4_K_M", "download_gb": 20 },
+          { "quant": "q8_0", "tag": "qwen3:32b-q8_0", "download_gb": 35 }
         ]
       }
     ]
@@ -110,11 +175,93 @@
     "about": "Better answers than Llama 3.2, but needs more RAM.",
     "sizes": [
       {
-        "size": "8B",
-        "options": [
+        "size": "8B", "score": 41, "options": [
           { "quant": "q4_K_M", "tag": "llama3.1:8b-instruct-q4_K_M", "download_gb": 4.9 },
           { "quant": "q5_K_M", "tag": "llama3.1:8b-instruct-q5_K_M", "download_gb": 5.7 },
           { "quant": "q8_0", "tag": "llama3.1:8b-instruct-q8_0", "download_gb": 8.5 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Gemma 2",
+    "category": "chat",
+    "about": "The earlier Gemma, still good at short, clear answers.",
+    "sizes": [
+      {
+        "size": "2B", "score": 18, "options": [
+          { "quant": "q4_K_M", "tag": "gemma2:2b-instruct-q4_K_M", "download_gb": 1.7 },
+          { "quant": "q5_K_M", "tag": "gemma2:2b-instruct-q5_K_M", "download_gb": 1.9 },
+          { "quant": "q8_0", "tag": "gemma2:2b-instruct-q8_0", "download_gb": 2.8 }
+        ]
+      },
+      {
+        "size": "9B", "score": 42, "options": [
+          { "quant": "q4_K_M", "tag": "gemma2:9b-instruct-q4_K_M", "download_gb": 5.8 },
+          { "quant": "q5_K_M", "tag": "gemma2:9b-instruct-q5_K_M", "download_gb": 6.6 },
+          { "quant": "q8_0", "tag": "gemma2:9b-instruct-q8_0", "download_gb": 9.8 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Gemma 4",
+    "category": "chat",
+    "about": "Google's newest open model. Clear writing, and it understands pictures.",
+    "thinks": true,
+    "sizes": [
+      {
+        "size": "26B", "score": 77, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "gemma4:26b-a4b-it-q4_K_M", "download_gb": 18 }
+        ]
+      },
+      {
+        "size": "31B", "score": 80, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "gemma4:31b-it-q4_K_M", "download_gb": 20 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "gpt-oss",
+    "category": "chat",
+    "about": "The open model from OpenAI. Good at reasoning and following instructions.",
+    "thinks": true,
+    "sizes": [
+      {
+        "size": "20B", "score": 66, "options": [
+          { "quant": "standard", "tag": "gpt-oss:20b", "download_gb": 14 }
+        ]
+      },
+      {
+        "size": "120B", "score": 82, "options": [
+          { "quant": "standard", "tag": "gpt-oss:120b", "download_gb": 65 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Mistral Small 3.2",
+    "category": "chat",
+    "about": "Made in France. Quick, natural answers, and it understands pictures.",
+    "sizes": [
+      {
+        "size": "24B", "score": 64, "vision": true, "options": [
+          { "quant": "standard", "tag": "mistral-small3.2:24b", "download_gb": 15 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Llama 3.3",
+    "category": "chat",
+    "about": "Meta's big model, for computers with a lot of memory.",
+    "sizes": [
+      {
+        "size": "70B", "score": 75, "options": [
+          { "quant": "q4_K_M", "tag": "llama3.3:70b-instruct-q4_K_M", "download_gb": 43 },
+          { "quant": "q5_K_M", "tag": "llama3.3:70b-instruct-q5_K_M", "download_gb": 50 },
+          { "quant": "q8_0", "tag": "llama3.3:70b-instruct-q8_0", "download_gb": 75 }
         ]
       }
     ]
@@ -125,35 +272,62 @@
     "about": "The best small models for writing and fixing code.",
     "sizes": [
       {
-        "size": "1.5B",
-        "options": [
+        "size": "1.5B", "score": 20, "options": [
           { "quant": "q4_K_M", "tag": "qwen2.5-coder:1.5b-instruct-q4_K_M", "download_gb": 0.986 },
           { "quant": "q5_K_M", "tag": "qwen2.5-coder:1.5b-instruct-q5_K_M", "download_gb": 1.1 },
           { "quant": "q8_0", "tag": "qwen2.5-coder:1.5b-instruct-q8_0", "download_gb": 1.6 }
         ]
       },
       {
-        "size": "3B",
-        "options": [
+        "size": "3B", "score": 35, "options": [
           { "quant": "q4_K_M", "tag": "qwen2.5-coder:3b-instruct-q4_K_M", "download_gb": 1.9 },
           { "quant": "q5_K_M", "tag": "qwen2.5-coder:3b-instruct-q5_K_M", "download_gb": 2.2 },
           { "quant": "q8_0", "tag": "qwen2.5-coder:3b-instruct-q8_0", "download_gb": 3.3 }
         ]
       },
       {
-        "size": "7B",
-        "options": [
+        "size": "7B", "score": 50, "options": [
           { "quant": "q4_K_M", "tag": "qwen2.5-coder:7b-instruct-q4_K_M", "download_gb": 4.7 },
           { "quant": "q5_K_M", "tag": "qwen2.5-coder:7b-instruct-q5_K_M", "download_gb": 5.4 },
           { "quant": "q8_0", "tag": "qwen2.5-coder:7b-instruct-q8_0", "download_gb": 8.1 }
         ]
       },
       {
-        "size": "14B",
-        "options": [
+        "size": "14B", "score": 62, "options": [
           { "quant": "q4_K_M", "tag": "qwen2.5-coder:14b-instruct-q4_K_M", "download_gb": 9.0 },
           { "quant": "q5_K_M", "tag": "qwen2.5-coder:14b-instruct-q5_K_M", "download_gb": 11 },
           { "quant": "q8_0", "tag": "qwen2.5-coder:14b-instruct-q8_0", "download_gb": 16 }
+        ]
+      },
+      {
+        "size": "32B", "score": 72, "options": [
+          { "quant": "q4_K_M", "tag": "qwen2.5-coder:32b-instruct-q4_K_M", "download_gb": 20 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Qwen 3 Coder",
+    "category": "code",
+    "about": "The strongest coding model here. For computers with a lot of memory.",
+    "sizes": [
+      {
+        "size": "30B", "score": 80, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3-coder:30b-a3b-q4_K_M", "download_gb": 19 },
+          { "quant": "q8_0", "tag": "qwen3-coder:30b-a3b-q8_0", "download_gb": 32 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Devstral",
+    "category": "code",
+    "about": "Made by Mistral for real software projects.",
+    "sizes": [
+      {
+        "size": "24B", "score": 75, "options": [
+          { "quant": "q4_K_M", "tag": "devstral:24b-small-2505-q4_K_M", "download_gb": 14 },
+          { "quant": "q8_0", "tag": "devstral:24b-small-2505-q8_0", "download_gb": 25 }
         ]
       }
     ]
@@ -164,16 +338,14 @@
     "about": "Knows many programming languages.",
     "sizes": [
       {
-        "size": "1.3B",
-        "options": [
+        "size": "1.3B", "score": 10, "options": [
           { "quant": "q4_K_M", "tag": "deepseek-coder:1.3b-instruct-q4_K_M", "download_gb": 0.874 },
           { "quant": "q5_K_M", "tag": "deepseek-coder:1.3b-instruct-q5_K_M", "download_gb": 1.0 },
           { "quant": "q8_0", "tag": "deepseek-coder:1.3b-instruct-q8_0", "download_gb": 1.4 }
         ]
       },
       {
-        "size": "6.7B",
-        "options": [
+        "size": "6.7B", "score": 33, "options": [
           { "quant": "q4_K_M", "tag": "deepseek-coder:6.7b-instruct-q4_K_M", "download_gb": 4.1 },
           { "quant": "q5_K_M", "tag": "deepseek-coder:6.7b-instruct-q5_K_M", "download_gb": 4.8 },
           { "quant": "q8_0", "tag": "deepseek-coder:6.7b-instruct-q8_0", "download_gb": 7.2 }
@@ -187,8 +359,7 @@
     "about": "Made by Microsoft. Good at maths and step-by-step reasoning.",
     "sizes": [
       {
-        "size": "3.8B",
-        "options": [
+        "size": "3.8B", "score": 30, "options": [
           { "quant": "q4_K_M", "tag": "phi4-mini:3.8b-q4_K_M", "download_gb": 2.5 },
           { "quant": "q8_0", "tag": "phi4-mini:3.8b-q8_0", "download_gb": 4.1 }
         ]
@@ -201,8 +372,7 @@
     "about": "A small reasoning model that explains things well.",
     "sizes": [
       {
-        "size": "3.8B",
-        "options": [
+        "size": "3.8B", "score": 26, "options": [
           { "quant": "q4_K_M", "tag": "phi3.5:3.8b-mini-instruct-q4_K_M", "download_gb": 2.4 },
           { "quant": "q5_K_M", "tag": "phi3.5:3.8b-mini-instruct-q5_K_M", "download_gb": 2.8 },
           { "quant": "q8_0", "tag": "phi3.5:3.8b-mini-instruct-q8_0", "download_gb": 4.1 }
@@ -214,19 +384,38 @@
     "name": "DeepSeek R1",
     "category": "education",
     "about": "Thinks out loud before it answers. Slower, but good for hard problems.",
+    "thinks": true,
     "sizes": [
       {
-        "size": "1.5B",
-        "options": [
+        "size": "1.5B", "score": 10, "options": [
           { "quant": "q4_K_M", "tag": "deepseek-r1:1.5b-qwen-distill-q4_K_M", "download_gb": 1.1 },
           { "quant": "q8_0", "tag": "deepseek-r1:1.5b-qwen-distill-q8_0", "download_gb": 1.9 }
         ]
       },
       {
-        "size": "7B",
-        "options": [
+        "size": "7B", "score": 28, "options": [
           { "quant": "q4_K_M", "tag": "deepseek-r1:7b-qwen-distill-q4_K_M", "download_gb": 4.7 },
           { "quant": "q8_0", "tag": "deepseek-r1:7b-qwen-distill-q8_0", "download_gb": 8.1 }
+        ]
+      },
+      {
+        "size": "8B", "score": 45, "options": [
+          { "quant": "q4_K_M", "tag": "deepseek-r1:8b-0528-qwen3-q4_K_M", "download_gb": 5.2 }
+        ]
+      },
+      {
+        "size": "14B", "score": 58, "options": [
+          { "quant": "q4_K_M", "tag": "deepseek-r1:14b-qwen-distill-q4_K_M", "download_gb": 9.0 }
+        ]
+      },
+      {
+        "size": "32B", "score": 70, "options": [
+          { "quant": "q4_K_M", "tag": "deepseek-r1:32b-qwen-distill-q4_K_M", "download_gb": 20 }
+        ]
+      },
+      {
+        "size": "70B", "score": 76, "options": [
+          { "quant": "q4_K_M", "tag": "deepseek-r1:70b-llama-distill-q4_K_M", "download_gb": 43 }
         ]
       }
     ]
@@ -237,10 +426,63 @@
     "about": "Microsoft's bigger reasoning model.",
     "sizes": [
       {
-        "size": "14B",
-        "options": [
+        "size": "14B", "score": 60, "options": [
           { "quant": "q4_K_M", "tag": "phi4:14b-q4_K_M", "download_gb": 9.1 },
           { "quant": "q8_0", "tag": "phi4:14b-q8_0", "download_gb": 16 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Qwen 3 VL",
+    "category": "vision",
+    "about": "Made for pictures: photos, screenshots, charts and handwriting.",
+    "sizes": [
+      {
+        "size": "2B", "score": 25, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3-vl:2b-instruct-q4_K_M", "download_gb": 1.9 },
+          { "quant": "q8_0", "tag": "qwen3-vl:2b-instruct-q8_0", "download_gb": 2.7 }
+        ]
+      },
+      {
+        "size": "4B", "score": 46, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3-vl:4b-instruct-q4_K_M", "download_gb": 3.3 },
+          { "quant": "q8_0", "tag": "qwen3-vl:4b-instruct-q8_0", "download_gb": 5.1 }
+        ]
+      },
+      {
+        "size": "8B", "score": 61, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3-vl:8b-instruct-q4_K_M", "download_gb": 6.1 },
+          { "quant": "q8_0", "tag": "qwen3-vl:8b-instruct-q8_0", "download_gb": 9.8 }
+        ]
+      },
+      {
+        "size": "30B", "score": 79, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3-vl:30b-a3b-instruct-q4_K_M", "download_gb": 20 },
+          { "quant": "q8_0", "tag": "qwen3-vl:30b-a3b-instruct-q8_0", "download_gb": 34 }
+        ]
+      },
+      {
+        "size": "32B", "score": 81, "vision": true, "options": [
+          { "quant": "q4_K_M", "tag": "qwen3-vl:32b-instruct-q4_K_M", "download_gb": 21 },
+          { "quant": "q8_0", "tag": "qwen3-vl:32b-instruct-q8_0", "download_gb": 36 }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Llama 3.2 Vision",
+    "category": "vision",
+    "about": "Meta's model for pictures. It answers questions about them in English.",
+    "sizes": [
+      {
+        "size": "11B", "score": 50, "vision": true, "options": [
+          { "quant": "standard", "tag": "llama3.2-vision:11b", "download_gb": 7.8 }
+        ]
+      },
+      {
+        "size": "90B", "score": 76, "vision": true, "options": [
+          { "quant": "standard", "tag": "llama3.2-vision:90b", "download_gb": 55 }
         ]
       }
     ]

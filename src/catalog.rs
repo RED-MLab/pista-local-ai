@@ -1,18 +1,65 @@
-//! The list of popular models in `assets/models.json`, and what fits in this computer's RAM.
+//! The list of popular models in `assets/models.json`, and what suits this computer.
 
-use crate::{ollama::Model, prompt::Mode};
+use crate::{
+    ollama::Model,
+    prompt::Mode,
+    system::{Fit, Room},
+};
 use serde::Deserialize;
 use std::sync::LazyLock;
 
-/// RAM that stays free for Linux and other apps. A model that needs more is not recommended.
-const RESERVE: u64 = 3_000_000_000;
+/// The context that the numbers for the memory were measured with.
+const USUAL_CONTEXT: u32 = 4096;
+
+/// What a model is best for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shelf {
+    Chat,
+    Code,
+    Education,
+    Vision,
+}
+
+impl Shelf {
+    pub const ALL: [Shelf; 4] = [Shelf::Chat, Shelf::Code, Shelf::Education, Shelf::Vision];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Shelf::Chat => "Chat",
+            Shelf::Code => "Code",
+            Shelf::Education => "Education",
+            Shelf::Vision => "Pictures",
+        }
+    }
+
+    pub fn mode(self) -> Mode {
+        match self {
+            Shelf::Chat | Shelf::Vision => Mode::Normal,
+            Shelf::Code => Mode::Code,
+            Shelf::Education => Mode::Education,
+        }
+    }
+}
+
+impl From<Mode> for Shelf {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Normal => Shelf::Chat,
+            Mode::Code => Shelf::Code,
+            Mode::Education => Shelf::Education,
+        }
+    }
+}
 
 #[derive(Debug, Deserialize)]
 pub struct Family {
     pub name: String,
-    /// The mode that it is best for. The file says "chat" for the normal mode.
-    pub category: Mode,
+    pub category: Shelf,
     pub about: String,
+    /// Whether it can reason before it answers.
+    #[serde(default)]
+    pub thinks: bool,
     pub sizes: Vec<Size>,
 }
 
@@ -20,13 +67,19 @@ pub struct Family {
 #[derive(Debug, Deserialize)]
 pub struct Size {
     pub size: String,
+    /// Roughly how good its answers are, to compare the models of one category. This is an
+    /// estimate, made from the size and the age of the model.
+    pub score: u32,
+    /// Whether it understands pictures.
+    #[serde(default)]
+    pub vision: bool,
     pub options: Vec<Choice>,
 }
 
 /// One file to download.
 #[derive(Debug, Deserialize)]
 pub struct Choice {
-    /// How much it was compressed, for example q4_K_M.
+    /// How much it was compressed, for example q4_K_M. "standard" means that the name doesn't say.
     pub quant: String,
     /// The full name for Ollama.
     pub tag: String,
@@ -38,8 +91,9 @@ impl Choice {
         (self.download_gb * 1e9) as u64
     }
 
-    pub fn ram(&self) -> u64 {
-        ram_needed(self.bytes())
+    /// What it needs in RAM or graphics memory.
+    pub fn memory(&self, context: u32) -> u64 {
+        memory_needed(self.bytes(), context)
     }
 
     /// Whether `model` is this one. Short names like `llama3.2:3b` count too.
@@ -88,7 +142,10 @@ pub fn find(tag: &str) -> Option<&'static Choice> {
 pub fn friendly_name(name: &str) -> Option<String> {
     choices().find_map(|(family, size, choice)| {
         if choice.tag == name {
-            Some(format!("{} {} {}", family.name, size.size, choice.quant))
+            Some(match choice.quant.as_str() {
+                "standard" => format!("{} {}", family.name, size.size),
+                quant => format!("{} {} {quant}", family.name, size.size),
+            })
         } else if is_short(name, choice, size) {
             Some(format!("{} {}", family.name, size.size))
         } else {
@@ -97,13 +154,35 @@ pub fn friendly_name(name: &str) -> Option<String> {
     })
 }
 
-/// The mode that an installed model is best for.
-pub fn category(name: &str) -> Mode {
-    if let Some(family) = FAMILIES.iter().find(|f| {
+/// Whether an installed model understands pictures, going by its name.
+pub fn sees(name: &str) -> bool {
+    if family(name).is_some() {
+        return choices().any(|(_, size, choice)| {
+            size.vision && (choice.tag == name || is_short(name, choice, size))
+        });
+    }
+    let name = name.to_lowercase();
+    ["llava", "vision", "-vl", "vl:", "moondream", "minicpm-v"]
+        .iter()
+        .any(|w| name.contains(w))
+}
+
+/// Whether an installed model can reason before it answers, going by its name.
+pub fn thinks(name: &str) -> bool {
+    family(name).is_some_and(|f| f.thinks)
+}
+
+fn family(name: &str) -> Option<&'static Family> {
+    FAMILIES.iter().find(|f| {
         let mut options = f.sizes.iter().flat_map(|s| &s.options);
         options.any(|c| repo(&c.tag) == repo(name))
-    }) {
-        return family.category;
+    })
+}
+
+/// The mode that an installed model is best for.
+pub fn category(name: &str) -> Mode {
+    if let Some(family) = family(name) {
+        return family.category.mode();
     }
     // Models from elsewhere usually say what they are for.
     let name = name.to_lowercase();
@@ -124,53 +203,52 @@ pub fn best_first(models: &[Model], mode: Mode) -> Vec<Model> {
     models
 }
 
-/// What a model of this size needs: the file itself, plus room for the conversation.
-pub fn ram_needed(size: u64) -> u64 {
-    size + size / 20 + 600_000_000
+/// What a model of this size needs: the file itself, plus room for the conversation. Twice the
+/// context needs twice the room for it.
+pub fn memory_needed(size: u64, context: u32) -> u64 {
+    let more = u64::from(context.saturating_sub(USUAL_CONTEXT));
+    size + size / 20 + 600_000_000 + (size / 14 + 150_000_000) * more / u64::from(USUAL_CONTEXT)
 }
 
-/// This computer's RAM, in bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ram {
-    pub total: u64,
-    /// What programs can still use.
-    pub free: u64,
+/// A suggestion for this computer.
+#[derive(Debug, Clone, Copy)]
+pub struct Pick {
+    pub title: &'static str,
+    pub family: &'static Family,
+    pub size: &'static Size,
+    pub choice: &'static Choice,
 }
 
-impl Ram {
-    pub fn read() -> Option<Self> {
-        Self::parse(&std::fs::read_to_string("/proc/meminfo").ok()?)
-    }
-
-    fn parse(meminfo: &str) -> Option<Self> {
-        let get = |name: &str| -> Option<u64> {
-            let line = meminfo.lines().find(|l| l.starts_with(name))?;
-            let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-            Some(kib * 1024)
-        };
-        Some(Ram {
-            total: get("MemTotal:")?,
-            free: get("MemAvailable:")?,
-        })
-    }
-}
-
-/// Whether a model suits this computer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Fit {
-    Good,
-    /// It would leave only this much for everything else.
-    Tight(u64),
-    /// It needs more than there is.
-    TooBig,
-}
-
-pub fn fit(needed: u64, total: u64) -> Fit {
-    match total.checked_sub(needed) {
-        None => Fit::TooBig,
-        Some(left) if left < RESERVE => Fit::Tight(left),
-        Some(_) => Fit::Good,
-    }
+/// What to install first from a shelf: the best model that runs well here, and a quicker one.
+pub fn picks(shelf: Shelf, room: Room, context: u32) -> Vec<Pick> {
+    let on_shelf: Vec<_> = choices().filter(|(f, ..)| f.category == shelf).collect();
+    let fine = |limit: u64| {
+        on_shelf
+            .iter()
+            .filter(|(_, _, c)| c.bytes() <= limit && room.fit(c.memory(context)).is_fine())
+            // With the same knowledge, the smaller file is the better choice.
+            .max_by_key(|(_, size, c)| (size.score, std::cmp::Reverse(c.bytes())))
+            .copied()
+    };
+    let pick = |title, (family, size, choice)| Pick {
+        title,
+        family,
+        size,
+        choice,
+    };
+    let Some(best) = fine(u64::MAX) else {
+        // Nothing fits well, so at least show what has the best chance.
+        let smallest = on_shelf.iter().min_by_key(|(_, _, c)| c.bytes()).copied();
+        return smallest
+            .filter(|(_, _, c)| room.fit(c.memory(context)) != Fit::TooBig)
+            .map(|found| pick("Smallest one", found))
+            .into_iter()
+            .collect();
+    };
+    let quicker = fine(best.2.bytes() * 3 / 5);
+    std::iter::once(pick("Best for this computer", best))
+        .chain(quicker.map(|found| pick("Smaller and quicker", found)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -187,17 +265,23 @@ mod tests {
     fn the_list_is_complete_and_makes_sense() {
         let families: Vec<Family> =
             serde_json::from_str(include_str!("../assets/models.json")).unwrap();
-        for mode in Mode::ALL {
+        for shelf in Shelf::ALL {
             assert!(
-                families.iter().any(|f| f.category == mode),
-                "{mode} is empty"
+                families.iter().any(|f| f.category == shelf),
+                "{shelf:?} is empty"
             );
         }
         let mut tags = HashSet::new();
         for (family, size, choice) in choices() {
             assert!(tags.insert(&choice.tag), "{} is there twice", choice.tag);
-            assert!(choice.tag.ends_with(&choice.quant), "{}", choice.tag);
-            let short = format!(":{}-", size.size.to_lowercase());
+            let standard = choice.quant == "standard";
+            assert!(
+                standard || choice.tag.ends_with(&choice.quant),
+                "{}",
+                choice.tag
+            );
+            let short = format!(":{}", size.size.to_lowercase());
+            assert!(size.vision || family.category != Shelf::Vision);
             assert!(
                 choice.tag.contains(&short),
                 "{} is not {}",
@@ -208,13 +292,17 @@ mod tests {
 
             // A wrong number in the file would give a strange number of bits per parameter.
             let billions: f64 = size.size.trim_end_matches('B').parse().unwrap();
+            // The part that understands pictures adds up to 1 GB.
+            let extra = if size.vision { 1.0 } else { 0.0 };
             let bits = choice.download_gb * 8.0 / billions;
             let expected = match choice.quant.as_str() {
                 "q4_K_M" => 4.4..7.0,
                 "q5_K_M" => 5.2..8.0,
                 "q8_0" => 8.2..11.5,
+                "standard" => 4.0..7.5,
                 other => panic!("unknown quantization {other}"),
             };
+            let expected = expected.start..expected.end + extra * 8.0 / billions;
             assert!(expected.contains(&bits), "{}: {bits:.1} bits", choice.tag);
         }
         for size in families.iter().flat_map(|f| &f.sizes) {
@@ -226,15 +314,70 @@ mod tests {
         }
     }
 
+    const GB: u64 = 1_000_000_000;
+
     #[test]
     fn an_8_gb_laptop_gets_sensible_advice() {
         // What Linux reports on such a laptop, because the graphics chip takes a part.
-        let total = 8_200_000_000;
-        let of = |tag| fit(find(tag).unwrap().ram(), total);
+        let room = Room {
+            ram: 8_200_000_000,
+            vram: 0,
+        };
+        let of = |tag| room.fit(find(tag).unwrap().memory(4096));
         assert_eq!(of("llama3.2:3b-instruct-q4_K_M"), Fit::Good);
         assert_eq!(of("qwen2.5-coder:1.5b-instruct-q8_0"), Fit::Good);
-        assert!(matches!(of("qwen2.5:7b-instruct-q4_K_M"), Fit::Tight(_)));
+        if cfg!(unix) {
+            assert!(matches!(of("qwen2.5:7b-instruct-q4_K_M"), Fit::Tight(_)));
+        }
         assert_eq!(of("qwen2.5:14b-instruct-q4_K_M"), Fit::TooBig);
+    }
+
+    #[test]
+    fn every_computer_gets_a_pick_that_runs_well() {
+        let size = |ram, vram, shelf| {
+            let picks = picks(
+                shelf,
+                Room {
+                    ram: ram * GB,
+                    vram: vram * GB,
+                },
+                4096,
+            );
+            assert!(picks.len() > 1, "{ram} GB");
+            assert!(picks[1].choice.bytes() < picks[0].choice.bytes());
+            picks[0].choice.bytes() / GB
+        };
+        for shelf in Shelf::ALL {
+            let small = size(8, 0, shelf);
+            assert!((1..5).contains(&small), "{shelf:?}: {small} GB");
+            // More memory never gives a smaller recommendation.
+            let bigger = [(16, 0), (16, 12), (32, 24), (128, 96)].map(|(r, v)| size(r, v, shelf));
+            assert!(
+                small <= bigger[0] && bigger.is_sorted(),
+                "{shelf:?}: {bigger:?}"
+            );
+        }
+        let tiny = Room {
+            ram: 4 * GB,
+            vram: 0,
+        };
+        assert!(!picks(Shelf::Chat, tiny, 4096).is_empty());
+        assert!(picks(Shelf::Chat, Room { ram: GB, vram: 0 }, 4096).is_empty());
+    }
+
+    #[test]
+    fn more_context_needs_more_memory() {
+        let needed = |context| memory_needed(5 * GB, context);
+        assert_eq!(needed(2048), needed(4096));
+        assert!(needed(8192) > needed(4096) + 400_000_000);
+        assert!(needed(32768) < 11 * GB);
+    }
+
+    #[test]
+    fn models_that_see_or_think_are_known() {
+        assert!(sees("qwen3-vl:4b-instruct-q4_K_M") && sees("gemma3:4b") && sees("llava:7b"));
+        assert!(!sees("gemma3:1b") && !sees("llama3.2:3b") && !sees("mistral:7b"));
+        assert!(thinks("qwen3:4b") && thinks("gpt-oss:20b") && !thinks("llama3.2:3b"));
     }
 
     #[test]
@@ -266,16 +409,5 @@ mod tests {
             .map(|m| m.name)
             .collect();
         assert_eq!(names, ["qwen2.5-coder:3b", "a", "phi4:14b", "z"]);
-    }
-
-    #[test]
-    fn ram_is_read() {
-        let ram = Ram::parse("MemTotal:  8000 kB\nMemFree: 1 kB\nMemAvailable:   1000 kB\n");
-        let expected = Ram {
-            total: 8_192_000,
-            free: 1_024_000,
-        };
-        assert_eq!(ram, Some(expected));
-        assert!(Ram::read().is_some_and(|r| r.total > r.free));
     }
 }

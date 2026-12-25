@@ -3,14 +3,18 @@
 use crate::{
     app::{App, Message},
     catalog,
-    chat::Retry,
+    chat::{Notice, Retry},
     ollama::{Failure, PullEvent},
+    setup::{self, Setup},
 };
 use iced::{Task, task::Handle};
 use std::time::{Duration, Instant};
 
 /// How often the speed is worked out again.
 const SPEED_TIME: Duration = Duration::from_secs(2);
+
+/// How long a newly installed Ollama gets before the app looks for it.
+const SETTLE: Duration = Duration::from_secs(3);
 
 /// A model that is being downloaded.
 pub struct Download {
@@ -40,6 +44,16 @@ impl Download {
 
     pub fn percent(&self) -> String {
         format!("{:.0}%", (self.progress() * 100.0).floor())
+    }
+
+    /// `about 5 min left`, once the speed is known.
+    pub fn time_left(&self) -> Option<String> {
+        let speed = self.speed.filter(|s| *s > 0)?;
+        Some(match self.total.saturating_sub(self.done) / speed {
+            s if s < 60 => "less than a minute left".to_owned(),
+            s if s < 5400 => format!("about {} min left", s.div_ceil(60)),
+            s => format!("about {} hours left", s.div_ceil(3600)),
+        })
     }
 
     fn update(&mut self, step: String, done: u64, total: u64) {
@@ -111,6 +125,53 @@ impl App {
         Task::none()
     }
 
+    /// Installs Ollama, or a newer version of it, with its own installer.
+    pub(crate) fn install_ollama(&mut self) -> Task<Message> {
+        if self.setup.is_some() {
+            return Task::none();
+        }
+        self.notice = None;
+        self.stop();
+        // An old version that this app started must not be in the way.
+        self.server = None;
+        self.setup = Some(Setup::new());
+        Task::run(setup::install(), Message::Setup)
+    }
+
+    pub(crate) fn setup_event(&mut self, event: setup::Event) -> Task<Message> {
+        match event {
+            setup::Event::Progress(step, progress) => {
+                if let Some(setup) = &mut self.setup {
+                    setup.update(step, progress);
+                }
+                Task::none()
+            }
+            setup::Event::Done => {
+                if let Some(setup) = &mut self.setup {
+                    setup.update(Some("Connecting to Ollama".to_owned()), None);
+                }
+                // The installer starts Ollama itself, which takes a moment.
+                let wait = async { tokio::time::sleep(SETTLE).await };
+                Task::perform(wait, |()| Message::SetupSettled)
+            }
+            setup::Event::Failed(failure) => {
+                self.setup = None;
+                self.notice = Some(Notice {
+                    failure,
+                    retry: Some(Retry::Models),
+                });
+                Task::none()
+            }
+        }
+    }
+
+    /// Looks for the new Ollama, and starts it if its installer didn't.
+    pub(crate) fn setup_settled(&mut self) -> Task<Message> {
+        self.setup = None;
+        self.may_start = true;
+        self.find_models()
+    }
+
     /// Dropping the download closes the connection, which makes Ollama stop too.
     pub(crate) fn cancel_download(&mut self, number: u64) {
         self.downloads.retain(|d| d.number != number);
@@ -169,6 +230,10 @@ mod tests {
         download.update("Downloading".into(), 2_010, 2_010);
         assert!((490..=500).contains(&download.speed.unwrap()));
         assert_eq!(download.percent(), "100%");
+        assert_eq!(download.time_left().unwrap(), "less than a minute left");
+        download.total = 502_010;
+        assert_eq!(download.time_left().unwrap(), "about 17 min left");
+        download.total = 2_010;
         download.update("Checking the files".into(), 0, 0);
         assert_eq!(
             download.percent(),

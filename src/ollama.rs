@@ -1,6 +1,9 @@
 //! A small client for Ollama's REST API, and clear names for what can go wrong.
 
-use crate::catalog::{self, Ram, ram_needed};
+use crate::{
+    catalog::{self, memory_needed},
+    system,
+};
 use iced::futures::{SinkExt, Stream, StreamExt, channel::mpsc};
 use serde::Deserialize;
 use serde_json::json;
@@ -12,10 +15,6 @@ use std::{
 };
 
 pub const DEFAULT_URL: &str = "http://localhost:11434";
-
-/// How much text the model can keep in mind. The same value is used for loading and chatting,
-/// because Ollama reloads a model when it changes. 4096 keeps RAM use reasonable.
-const CONTEXT: u32 = 4096;
 
 /// How long quick requests may take. Loading and replying use the user's own limit.
 const QUICK: Duration = Duration::from_secs(10);
@@ -80,6 +79,8 @@ pub fn bytes(n: u64) -> String {
 pub enum Problem {
     NotRunning,
     NotInstalled,
+    /// Ollama is too old for this model.
+    NeedsUpdate,
     NotEnoughRam,
     /// Free RAM looks too low, but nothing was tried yet.
     RamWarning,
@@ -122,13 +123,11 @@ impl Failure {
     }
 
     pub fn not_installed() -> Self {
-        let mut failure = Failure::new(
+        Failure::new(
             Problem::NotInstalled,
             "Ollama is not installed",
-            "The app needs it to run models. Open a terminal, run this command and come back:",
-        );
-        failure.command = Some(crate::server::INSTALL_COMMAND.to_owned());
-        failure
+            "It is the free program that runs the models. The app can install it for you.",
+        )
     }
 
     fn timed_out(limit: Duration) -> Self {
@@ -176,9 +175,10 @@ impl Failure {
         if has(&["no space left", "disk quota"]) {
             Failure::other(title, "The disk is full. Free some space, then try again.")
         } else if has(&["newer version of ollama"]) {
-            Failure::other(
+            Failure::new(
+                Problem::NeedsUpdate,
                 title,
-                "It needs a newer Ollama. Update Ollama, then try again.",
+                "It needs a newer Ollama. The app can update it for you.",
             )
         } else if has(&["file does not exist", "not found"]) {
             Failure::other(
@@ -237,9 +237,10 @@ impl Failure {
             "unknown model architecture",
             "unsupported model architecture",
         ]) {
-            Failure::other(
+            Failure::new(
+                Problem::NeedsUpdate,
                 format!("This version of Ollama can't run {model}"),
-                "Update Ollama, then try again.",
+                "The app can update it for you. Your models and chats stay.",
             )
         } else if has(&[
             "gguf",
@@ -330,6 +331,11 @@ pub struct Client {
     url: String,
     /// The longest wait for a model to load or for the next piece of a reply.
     pub patience: Duration,
+    /// How much text the model can keep in mind, in tokens. The same value is used for loading
+    /// and chatting, because Ollama reloads a model when it changes.
+    pub context: u32,
+    /// Graphics memory that models can use, in bytes.
+    pub vram: u64,
 }
 
 #[derive(Deserialize)]
@@ -373,6 +379,8 @@ impl Client {
             http,
             url: url.into(),
             patience,
+            context: 4096,
+            vram: 0,
         }
     }
 
@@ -437,12 +445,17 @@ impl Client {
 
     async fn load(&self, model: &Model, ignore_ram: bool) -> Result<(), Failure> {
         if !ignore_ram && self.url == DEFAULT_URL {
-            enough_ram(model, Ram::read().map(|r| r.free))?;
+            let needed = memory_needed(model.size, self.context);
+            enough_ram(
+                model,
+                needed.saturating_sub(self.vram),
+                system::ram().map(|r| r.free),
+            )?;
         }
         let body = json!({
             "model": model.name,
             "stream": false,
-            "options": { "num_ctx": CONTEXT },
+            "options": { "num_ctx": self.context },
         });
         let request = self.post("generate", &body);
         within(self.patience, async {
@@ -582,7 +595,7 @@ impl Client {
             "model": model.name,
             "messages": messages,
             "stream": true,
-            "options": { "num_ctx": CONTEXT },
+            "options": { "num_ctx": self.context },
         });
         let request = self.post("chat", &body);
         let response = within(self.patience, async {
@@ -699,8 +712,7 @@ async fn check(
 }
 
 /// Warns before a model that clearly doesn't fit makes the whole computer freeze.
-fn enough_ram(model: &Model, free: Option<u64>) -> Result<(), Failure> {
-    let needed = ram_needed(model.size);
+fn enough_ram(model: &Model, needed: u64, free: Option<u64>) -> Result<(), Failure> {
     match free {
         Some(free) if free < needed => Err(Failure::new(
             Problem::RamWarning,
@@ -780,7 +792,7 @@ mod tests {
         assert!(help("write /x/blobs/sha256-1-partial: no space left on device").contains("full"));
         assert!(
             help("pull model manifest: 412: this model requires a newer version of Ollama")
-                .contains("Update")
+                .contains("newer Ollama")
         );
         assert_eq!(help("something new"), "something new");
     }
@@ -804,10 +816,11 @@ mod tests {
             size: 4_700_000_000,
             ..Model::default()
         };
-        let warning = enough_ram(&model, Some(3_000_000_000)).unwrap_err();
+        let needed = memory_needed(model.size, 4096);
+        let warning = enough_ram(&model, needed, Some(3_000_000_000)).unwrap_err();
         assert_eq!(warning.problem, Problem::RamWarning);
         assert!(warning.help.contains("5.5 GB") && warning.help.contains("3.0 GB"));
-        assert!(enough_ram(&model, Some(6_000_000_000)).is_ok());
-        assert!(enough_ram(&model, None).is_ok());
+        assert!(enough_ram(&model, needed, Some(6_000_000_000)).is_ok());
+        assert!(enough_ram(&model, needed, None).is_ok());
     }
 }

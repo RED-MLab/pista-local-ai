@@ -1,13 +1,15 @@
 //! The state of the app and everything that can change it.
 
 use crate::{
-    catalog::Ram,
+    catalog::Shelf,
     chat::{Conversation, INPUT, Job, MESSAGES, Models, Notice, Phase, Retry},
     downloads::Download,
     ollama::{self, Client, Event, Failure, Model, PullEvent},
     prompt::{Mode, Tone, shorten},
     server::{self, Server},
+    setup::{self, Setup},
     store::{self, Chat, Group, Id, Settings, Store, Width},
+    system::{self, Computer, Correction, Ram, Room},
 };
 use iced::{
     Subscription, Task, keyboard,
@@ -111,8 +113,19 @@ pub enum Message {
     OpenLink(String),
 
     PickModel(Model),
-    ShowModels(Mode),
+    ShowModels(Shelf),
+    SearchModels(String),
+    /// Shows or hides the versions of a model.
+    ToggleFamily(&'static str),
     Install(String),
+    InstallOllama,
+    Setup(setup::Event),
+    SetupSettled,
+    ComputerFound(Computer),
+    EditHardware,
+    HardwareRam(String),
+    HardwareVram(String),
+    SaveHardware,
     Pull {
         number: u64,
         event: PullEvent,
@@ -193,8 +206,16 @@ pub struct App {
     pub(crate) used_model: Option<String>,
     pub(crate) job: Option<Job>,
     pub(crate) downloads: Vec<Download>,
+    /// Set while Ollama is being installed.
+    pub(crate) setup: Option<Setup>,
     /// The models that the Models page shows.
-    pub(crate) category: Mode,
+    pub(crate) shelf: Shelf,
+    pub(crate) model_search: String,
+    /// The model whose versions are shown.
+    pub(crate) family: Option<&'static str>,
+    pub(crate) computer: Option<Computer>,
+    /// The RAM and the graphics memory, while the user types them in.
+    pub(crate) hardware: Option<(String, String)>,
     /// Read again every few seconds while the Models page is open.
     pub(crate) ram: Option<Ram>,
     /// How many jobs there have been.
@@ -227,7 +248,7 @@ impl App {
             .into()
         });
         let mut app = App {
-            client: Client::new(url, patience(&loaded.settings)),
+            client: Client::new(url, Duration::from_secs(60)),
             models: Models::Unknown,
             server: None,
             may_start: false,
@@ -235,8 +256,13 @@ impl App {
             used_model: None,
             job: None,
             downloads: Vec::new(),
-            category: loaded.settings.mode,
-            ram: None,
+            setup: None,
+            shelf: loaded.settings.mode.into(),
+            model_search: String::new(),
+            family: None,
+            computer: None,
+            hardware: None,
+            ram: system::ram(),
             jobs: 0,
             input: text_editor::Content::new(),
             open_chats: HashMap::new(),
@@ -254,7 +280,16 @@ impl App {
             dialog: None,
             notice,
         };
-        let task = Task::batch([app.open(Page::New), app.find_models()]);
+        app.set_up_client();
+        let look = async {
+            let computer = tokio::task::spawn_blocking(Computer::look).await;
+            computer.unwrap_or_default()
+        };
+        let task = Task::batch([
+            app.open(Page::New),
+            app.find_models(),
+            Task::perform(look, Message::ComputerFound),
+        ]);
         (app, task)
     }
 
@@ -397,8 +432,9 @@ impl App {
                     // These may have been changed while the dialog was open.
                     settings.model = self.settings.model.take();
                     settings.sidebar_hidden = self.settings.sidebar_hidden;
-                    self.client.patience = patience(&settings);
+                    settings.hardware = self.settings.hardware;
                     self.settings = settings;
+                    self.set_up_client();
                     self.save_settings();
                     return operation::focus(INPUT);
                 }
@@ -439,7 +475,7 @@ impl App {
             }
             Message::CopyDone => self.copied = None,
             Message::OpenLink(url) => {
-                if let Err(e) = open_link(&url) {
+                if let Err(e) = system::open_link(&url) {
                     self.notice =
                         Some(Failure::other("The link could not be opened", e.to_string()).into());
                 }
@@ -448,13 +484,56 @@ impl App {
             Message::PickModel(model) => {
                 return Task::batch([self.pick_model(model), operation::focus(INPUT)]);
             }
-            Message::ShowModels(category) => {
-                self.category = category;
+            Message::ShowModels(shelf) => {
+                self.shelf = shelf;
+                self.model_search.clear();
                 if self.page != Page::Models {
                     return self.open(Page::Models);
                 }
             }
-            Message::Install(tag) => return self.install(tag),
+            Message::SearchModels(text) => self.model_search = text,
+            Message::ToggleFamily(name) => {
+                self.family = (self.family != Some(name)).then_some(name);
+            }
+            Message::Install(tag) => {
+                self.model_search.clear();
+                return self.install(tag);
+            }
+            Message::InstallOllama => return self.install_ollama(),
+            Message::Setup(event) => return self.setup_event(event),
+            Message::SetupSettled => return self.setup_settled(),
+            Message::ComputerFound(computer) => {
+                self.computer = Some(computer);
+                self.set_up_client();
+            }
+            Message::EditHardware => {
+                let show = |gb: Option<f64>| gb.map_or_else(String::new, |gb| gb.to_string());
+                let Correction { ram_gb, vram_gb } = self.settings.hardware;
+                self.hardware = match self.hardware {
+                    Some(_) => None,
+                    None => Some((show(ram_gb), show(vram_gb))),
+                };
+            }
+            Message::HardwareRam(text) => {
+                if let Some((ram, _)) = &mut self.hardware {
+                    *ram = text;
+                }
+            }
+            Message::HardwareVram(text) => {
+                if let Some((_, vram)) = &mut self.hardware {
+                    *vram = text;
+                }
+            }
+            Message::SaveHardware => {
+                if let Some((ram, vram)) = self.hardware.take() {
+                    self.settings.hardware = Correction {
+                        ram_gb: system::parse_gb(&ram).filter(|gb| *gb > 0.0),
+                        vram_gb: system::parse_gb(&vram),
+                    };
+                    self.set_up_client();
+                    self.save_settings();
+                }
+            }
             Message::Pull { number, event } => return self.pulled(number, event),
             Message::CancelDownload(number) => self.cancel_download(number),
             Message::AskDeleteModel(model) => self.dialog = Some(Dialog::DeleteModel(model)),
@@ -479,7 +558,7 @@ impl App {
             Message::ModelLoaded { job, result } => self.model_loaded(job, result),
             Message::Tick => {
                 if self.page == Page::Models {
-                    self.ram = Ram::read();
+                    self.ram = system::ram();
                 }
             }
 
@@ -543,7 +622,7 @@ impl App {
         self.shown = SHOWN;
         self.close_other_chats();
         if page == Page::Models {
-            self.ram = Ram::read();
+            self.ram = system::ram();
         }
         if matches!(page, Page::Chat(_)) {
             return Task::batch([operation::focus(INPUT), self.go_to_end()]);
@@ -676,6 +755,17 @@ impl App {
         }
     }
 
+    /// The memory that models can use on this computer.
+    pub(crate) fn room(&self) -> Option<Room> {
+        Room::new(self.ram, self.computer.as_ref(), self.settings.hardware)
+    }
+
+    /// Applies the settings and the hardware to everything that is sent to Ollama.
+    fn set_up_client(&mut self) {
+        self.client.patience = Duration::from_secs(self.settings.timeout_minutes.max(1) * 60);
+        self.client.vram = self.room().map_or(0, Room::usable_vram);
+    }
+
     pub(crate) fn chat(&self, id: Id) -> Option<&Chat> {
         self.chats.iter().find(|c| c.id == id)
     }
@@ -707,20 +797,6 @@ fn add_tone(settings: &mut Settings, text: &str) {
         settings.custom_tones.push(tone.clone());
     }
     settings.tone = tone;
-}
-
-fn patience(settings: &Settings) -> Duration {
-    Duration::from_secs(settings.timeout_minutes.max(1) * 60)
-}
-
-/// Opens a link from a reply in the user's own browser. Only web links are allowed.
-fn open_link(url: &str) -> io::Result<()> {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err(io::Error::other("Only web links can be opened."));
-    }
-    let mut opener = std::process::Command::new("xdg-open").arg(url).spawn()?;
-    std::thread::spawn(move || opener.wait());
-    Ok(())
 }
 
 #[cfg(test)]
@@ -963,6 +1039,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn ollama_is_started_once_and_only_when_needed() {
         let (mut app, _) = app();
@@ -975,7 +1052,7 @@ mod tests {
         let _ = app.update(not_running());
         let failure = &app.notice.as_ref().unwrap().failure;
         assert_eq!(failure.problem, Problem::NotInstalled);
-        assert!(failure.command.as_ref().unwrap().contains("install.sh"));
+        assert!(failure.help.contains("install it for you"));
         let _ = app.update(not_running());
         let failure = &app.notice.as_ref().unwrap().failure;
         assert_eq!(failure.problem, Problem::NotInstalled, "it stays there");
@@ -1001,8 +1078,8 @@ mod tests {
     #[test]
     fn models_are_installed_cancelled_and_deleted() {
         let (mut app, _) = app();
-        let _ = app.update(Message::ShowModels(Mode::Code));
-        assert_eq!((app.page, app.category), (Page::Models, Mode::Code));
+        let _ = app.update(Message::ShowModels(Shelf::Code));
+        assert_eq!((app.page, app.shelf), (Page::Models, Shelf::Code));
         assert!(app.ram.is_some());
 
         let tag = "qwen2.5-coder:1.5b-instruct-q4_K_M".to_owned();
@@ -1061,8 +1138,47 @@ mod tests {
     }
 
     #[test]
-    fn only_web_links_are_opened() {
-        assert!(open_link("file:///etc/passwd").is_err());
-        assert!(open_link("--help").is_err());
+    fn ollama_is_installed_from_the_app() {
+        let (mut app, _) = app();
+        app.find_ollama = || None;
+        let _ = app.update(Message::ModelsFound(Err(Failure::not_running())));
+        assert!(app.notice.is_some());
+        // The installer itself doesn't run, because nobody polls the task.
+        let _ = app.update(Message::InstallOllama);
+        assert!(app.notice.is_none());
+        let step = setup::Event::Progress(Some("Downloading Ollama".into()), Some(0.5));
+        let _ = app.update(Message::Setup(step));
+        let _ = app.update(Message::ModelsFound(Err(Failure::not_running())));
+        assert!(app.notice.is_none(), "it is on its way");
+        assert_eq!(app.setup.as_ref().unwrap().progress, Some(0.5));
+        let _ = app.update(Message::Setup(setup::Event::Done));
+        let _ = app.update(Message::SetupSettled);
+        assert!(app.setup.is_none() && app.may_start);
+
+        let _ = app.update(Message::InstallOllama);
+        let failed = setup::Event::Failed(Failure::not_installed());
+        let _ = app.update(Message::Setup(failed));
+        assert!(app.setup.is_none() && app.notice.is_some());
+    }
+
+    #[test]
+    fn hardware_can_be_typed_in() {
+        let (mut app, store) = app();
+        app.ram = None;
+        assert_eq!(app.room(), None);
+        let _ = app.update(Message::EditHardware);
+        let _ = app.update(Message::HardwareRam(" 16 GB".into()));
+        let _ = app.update(Message::HardwareVram("7,5".into()));
+        let _ = app.update(Message::SaveHardware);
+        let room = app.room().unwrap();
+        assert_eq!((room.ram, room.vram), (16_000_000_000, 7_500_000_000));
+        assert!(app.client.vram > 6_000_000_000);
+        assert_eq!(store.load().settings.hardware.ram_gb, Some(16.0));
+        // Empty boxes bring back what was found.
+        let _ = app.update(Message::EditHardware);
+        let _ = app.update(Message::HardwareRam(String::new()));
+        let _ = app.update(Message::HardwareVram("lots".into()));
+        let _ = app.update(Message::SaveHardware);
+        assert_eq!(app.settings.hardware, Correction::default());
     }
 }

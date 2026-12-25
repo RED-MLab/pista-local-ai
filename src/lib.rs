@@ -1,13 +1,16 @@
-//! A light, native chat app for local Ollama models.
+//! A light, native chat app for local AI models, which run in Ollama.
 
 pub mod app;
 pub mod catalog;
 pub mod chat;
 pub mod downloads;
+pub mod files;
 pub mod ollama;
 pub mod prompt;
 pub mod server;
+pub mod setup;
 pub mod store;
+pub mod system;
 pub mod theme;
 mod view;
 mod widget;
