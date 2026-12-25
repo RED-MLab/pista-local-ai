@@ -308,8 +308,8 @@ pub enum Event {
     Loading,
     /// The model is in RAM and reads the messages.
     Loaded,
-    /// The model is reasoning before it answers.
-    Thinking,
+    /// A piece of what the model reasons before it answers.
+    Thinking(String),
     Text(String),
     Done {
         tokens_per_second: Option<f64>,
@@ -323,6 +323,32 @@ pub enum Event {
 pub struct ChatMessage {
     pub role: &'static str,
     pub content: String,
+    /// Pictures as Base64, for models that can see.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
+}
+
+impl ChatMessage {
+    pub fn new(role: &'static str, content: impl Into<String>) -> Self {
+        ChatMessage {
+            role,
+            content: content.into(),
+            images: Vec::new(),
+        }
+    }
+}
+
+/// What a model can do besides writing text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Abilities {
+    pub sees: bool,
+    pub thinks: bool,
+}
+
+#[derive(Deserialize)]
+struct Shown {
+    /// Older versions of Ollama don't send it.
+    capabilities: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -336,6 +362,8 @@ pub struct Client {
     pub context: u32,
     /// Graphics memory that models can use, in bytes.
     pub vram: u64,
+    /// How much the model varies its words. Without a number, the model's own setting is used.
+    pub temperature: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -381,6 +409,7 @@ impl Client {
             patience,
             context: 4096,
             vram: 0,
+            temperature: None,
         }
     }
 
@@ -404,6 +433,31 @@ impl Client {
             Ok(body.models)
         })
         .await
+    }
+
+    /// What each of the models can do, as far as Ollama knows.
+    pub async fn abilities(&self, models: Vec<String>) -> HashMap<String, Abilities> {
+        let mut all = HashMap::new();
+        for model in models {
+            let request = self.post("show", &json!({ "model": model }));
+            let shown = within(QUICK, async {
+                let response = check(&model, request.await).await?;
+                let shown = response.json::<Shown>().await;
+                shown.map_err(|e| Failure::from_reqwest(&e))
+            });
+            if let Ok(Shown {
+                capabilities: Some(list),
+            }) = shown.await
+            {
+                let has = |what: &str| list.iter().any(|c| c == what);
+                let abilities = Abilities {
+                    sees: has("vision"),
+                    thinks: has("thinking"),
+                };
+                all.insert(model, abilities);
+            }
+        }
+        all
     }
 
     async fn is_loaded(&self, model: &str) -> Result<bool, Failure> {
@@ -563,16 +617,20 @@ impl Client {
         }
     }
 
-    /// Asks for a reply. Dropping the stream stops the model.
+    /// Asks for a reply. Dropping the stream stops the model. `think` is only for models that can
+    /// do it.
     pub fn chat(
         &self,
         model: Model,
         messages: Vec<ChatMessage>,
+        think: Option<bool>,
         ignore_ram: bool,
     ) -> impl Stream<Item = Event> + use<> {
         let client = self.clone();
         iced::stream::channel(64, async move |mut out: mpsc::Sender<Event>| {
-            let result = client.reply(model, messages, ignore_ram, &mut out).await;
+            let result = client
+                .reply(model, messages, think, ignore_ram, &mut out)
+                .await;
             let last = result.unwrap_or_else(Event::Failed);
             let _ = out.send(last).await;
         })
@@ -582,6 +640,7 @@ impl Client {
         &self,
         model: Model,
         messages: Vec<ChatMessage>,
+        think: Option<bool>,
         ignore_ram: bool,
         out: &mut mpsc::Sender<Event>,
     ) -> Result<Event, Failure> {
@@ -591,12 +650,21 @@ impl Client {
         }
         let _ = out.send(Event::Loaded).await;
 
-        let body = json!({
+        let mut body = json!({
             "model": model.name,
             "messages": messages,
             "stream": true,
             "options": { "num_ctx": self.context },
         });
+        if let Some(temperature) = self.temperature {
+            body["options"]["temperature"] = json!(temperature);
+        }
+        match think {
+            // These can't stop thinking, only do it less.
+            Some(false) if model.name.starts_with("gpt-oss") => body["think"] = json!("low"),
+            Some(think) => body["think"] = json!(think),
+            None => {}
+        }
         let request = self.post("chat", &body);
         let response = within(self.patience, async {
             check(&model.name, request.await).await
@@ -623,7 +691,7 @@ impl Client {
         let mut body = response.bytes_stream();
         let mut lines = Vec::new();
         let mut last_sent = Instant::now();
-        let mut thinking = false;
+        let mut thoughts = String::new();
         loop {
             let part = tokio::time::timeout(self.patience, body.next())
                 .await
@@ -650,9 +718,13 @@ impl Client {
                 if let Some(error) = chunk.error {
                     return Err(Failure::from_ollama(model, 200, &error));
                 }
-                if !thinking && chunk.message.thinking.is_some_and(|t| !t.is_empty()) {
-                    thinking = true;
-                    let _ = out.send(Event::Thinking).await;
+                thoughts.push_str(&chunk.message.thinking.unwrap_or_default());
+                let answers = !chunk.message.content.is_empty() || chunk.done;
+                if !thoughts.is_empty() && (answers || last_sent.elapsed() >= FRAME) {
+                    last_sent = Instant::now();
+                    let _ = out
+                        .send(Event::Thinking(std::mem::take(&mut thoughts)))
+                        .await;
                 }
                 text.push_str(&chunk.message.content);
                 if !text.is_empty() && (chunk.done || last_sent.elapsed() >= FRAME) {

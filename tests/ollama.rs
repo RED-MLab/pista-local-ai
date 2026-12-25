@@ -90,11 +90,11 @@ fn model(name: &str) -> Model {
 }
 
 async fn chat(client: &Client) -> Vec<Event> {
-    let messages = vec![ChatMessage {
-        role: "user",
-        content: "Hi".into(),
-    }];
-    client.chat(model("m"), messages, false).collect().await
+    let messages = vec![ChatMessage::new("user", "Hi")];
+    client
+        .chat(model("m"), messages, Some(true), false)
+        .collect()
+        .await
 }
 
 fn text(events: &[Event]) -> String {
@@ -133,7 +133,7 @@ async fn streams_text_even_when_characters_are_split() {
     let events = chat(&client).await;
     assert_eq!(
         events[..3],
-        [Event::Loading, Event::Loaded, Event::Thinking]
+        [Event::Loading, Event::Loaded, Event::Thinking("hm".into())]
     );
     assert_eq!(text(&events), "café ok");
     assert_eq!(
@@ -145,6 +145,7 @@ async fn streams_text_even_when_characters_are_split() {
     );
     let log = log.lock().unwrap();
     assert!(log[2].starts_with("/api/chat") && log[2].contains("\"content\":\"Hi\""));
+    assert!(log[2].contains("\"think\":true") && !log[2].contains("images"));
 }
 
 #[tokio::test]
@@ -343,4 +344,44 @@ async fn deleting_a_loaded_model_frees_the_ram_first() {
     })
     .await;
     client.delete("m").await.unwrap();
+}
+
+#[tokio::test]
+async fn abilities_come_from_ollama() {
+    let (client, _) = serve(|_, body| match body {
+        b if b.contains("\"new\"") => Reply::Json(
+            200,
+            r#"{"capabilities":["completion","vision","thinking"]}"#,
+        ),
+        b if b.contains("\"old\"") => Reply::Json(200, "{}"),
+        _ => Reply::Json(404, r#"{"error":"not found"}"#),
+    })
+    .await;
+    let names = ["new", "old", "gone"].map(str::to_owned).to_vec();
+    let all = client.abilities(names).await;
+    assert_eq!(all.len(), 1);
+    assert!(all["new"].sees && all["new"].thinks);
+}
+
+#[tokio::test]
+async fn pictures_and_options_are_sent() {
+    let (mut client, log) = serve(|path, _| match path {
+        "/api/ps" => Reply::Json(200, LOADED),
+        _ => Reply::Json(200, "{\"message\":{\"content\":\"A cat\"},\"done\":true}\n"),
+    })
+    .await;
+    client.temperature = Some(0.5);
+    client.context = 8192;
+    let mut question = ChatMessage::new("user", "What is this?");
+    question.images.push("QUJD".into());
+    let events: Vec<_> = client
+        .chat(model("m"), vec![question], None, false)
+        .collect()
+        .await;
+    assert_eq!(text(&events), "A cat");
+    let log = log.lock().unwrap();
+    for part in ["\"images\":[\"QUJD\"]", "0.5", "8192"] {
+        assert!(log[1].contains(part), "{part} is missing in {}", log[1]);
+    }
+    assert!(!log[1].contains("think"));
 }

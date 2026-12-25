@@ -1,11 +1,12 @@
 //! The main area: messages, the input and the pickers below it.
 
-use super::{dialog::dropdown, icon_button, labelled};
+use super::{dialog::dropdown, icon_button, info, labelled, tip, tip_above};
 use crate::{
     app::{App, Message, Page, ToneChoice},
-    catalog,
+    catalog::{self, Shelf},
     chat::{INPUT, Job, MESSAGES, Models, Notice, Phase, Retry},
-    ollama::{Model, Problem, short_name},
+    files::{Attachment, Kind},
+    ollama::{Model, Problem, bytes, short_name},
     prompt::{Mode, Tone, shorten},
     setup::{self, Setup},
     store::{self, Id, Role},
@@ -17,8 +18,8 @@ use iced::{
     Center, Element, Fill, FillPortion, Right, Shrink, Theme,
     keyboard::{Key, key::Named},
     widget::{
-        button, center, column, container, markdown, progress_bar, rich_text, right, row, rule,
-        scrollable, space, stack, text, text_editor, tooltip,
+        button, center, column, container, image, markdown, progress_bar, rich_text, right, row,
+        rule, scrollable, space, stack, text, text_editor, tooltip,
     },
 };
 
@@ -26,8 +27,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let body = match app.page {
         Page::New => welcome(app),
         Page::Chat(id) => messages(app, id),
-        Page::Group(id) => group(app, id),
+        Page::Project(id) => project(app, id),
         Page::Models => super::models::view(app),
+        Page::Guide => super::guide::view(app),
     };
     // There is always something in the notice's place, so that the input stays the same widget
     // and keeps its focus.
@@ -37,7 +39,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         (None, None) => space().into(),
     };
     let composer = match app.page {
-        Page::Models => space().into(),
+        Page::Models | Page::Guide => space().into(),
         _ => centered(app, composer(app)),
     };
     column![header(app), body, notice, composer]
@@ -102,8 +104,8 @@ fn header(app: &App) -> Element<'_, Message> {
             .font(theme::BOLD)
             .wrapping(text::Wrapping::None);
         line = line.push(container(title).width(Fill).clip(true));
-        if let Some(group) = chat.group.and_then(|g| app.group(g)) {
-            line = line.push(chip(Icon::Folder, shorten(&group.name, 18)));
+        if let Some(project) = chat.project.and_then(|g| app.project(g)) {
+            line = line.push(chip(Icon::Folder, shorten(&project.name, 18)));
         }
         line = line
             .push(chip(mode_icon(chat.mode), chat.mode.to_string()))
@@ -145,16 +147,16 @@ fn welcome(app: &App) -> Element<'_, Message> {
     ]
     .spacing(12)
     .align_x(Center);
-    if let Some(group) = app.draft.group.and_then(|g| app.group(g)) {
+    if let Some(project) = app.draft.project.and_then(|g| app.project(g)) {
         lines = lines.push(
             container(
                 row![
                     Icon::Folder.size(13.0),
-                    text(format!("In {}", shorten(&group.name, 30))).size(13),
+                    text(format!("In {}", shorten(&project.name, 30))).size(13),
                     icon_button(Icon::Close)
                         .width(22)
                         .height(22)
-                        .on_press(Message::LeaveGroup),
+                        .on_press(Message::LeaveProject),
                 ]
                 .spacing(8)
                 .align_y(Center),
@@ -163,7 +165,20 @@ fn welcome(app: &App) -> Element<'_, Message> {
             .style(theme::outlined(theme::PANEL, theme::LINE, 14.0)),
         );
     }
-    center(lines).padding(24).into()
+    if let Some(steps) = first_steps(app) {
+        lines = lines.push(space().height(2)).push(steps);
+    } else if app.input.text().trim().is_empty() {
+        let ideas = row(ideas(mode).map(|(label, text_)| {
+            button(text(label).size(13))
+                .padding([8, 14])
+                .style(theme::link)
+                .on_press(Message::UseIdea(text_))
+                .into()
+        }))
+        .spacing(8);
+        lines = lines.push(space().height(4)).push(ideas);
+    }
+    center(lines).padding([12, 24]).into()
 }
 
 fn greeting(hour: u32) -> &'static str {
@@ -174,19 +189,207 @@ fn greeting(hour: u32) -> &'static str {
     }
 }
 
-/// A group's own page, with all its chats.
-fn group(app: &App, id: Id) -> Element<'_, Message> {
-    let name = app.group(id).map_or("", |g| g.name.as_str());
-    let chats: Vec<_> = app.chats_in(Some(id)).collect();
-    let count = match chats.len() {
-        0 => "No chats yet. Write a message below to start one here.".to_owned(),
-        1 => "1 chat".to_owned(),
-        n => format!("{n} chats"),
+/// Things to try, for people who don't know how to start.
+fn ideas(mode: Mode) -> [(&'static str, &'static str); 4] {
+    match mode {
+        Mode::Normal => [
+            ("Write an email", "Write a short, polite email to "),
+            ("Explain simply", "Explain in simple words: "),
+            ("Make a plan", "Make a simple plan for "),
+            (
+                "Improve my text",
+                "Improve this text and list what you changed:\n\n",
+            ),
+        ],
+        Mode::Code => [
+            ("Write a program", "Write a small Python program that "),
+            ("Explain code", "Explain this code step by step:\n\n"),
+            (
+                "Find the bug",
+                "Find the mistake in this code and fix it:\n\n",
+            ),
+            ("Write tests", "Write tests for this code:\n\n"),
+        ],
+        Mode::Education => [
+            ("Teach me a topic", "Teach me the basics of "),
+            ("Quiz me", "Ask me five questions, one at a time, about "),
+            ("Solve step by step", "Help me solve this step by step: "),
+            ("Study plan", "Make a study plan for one week about "),
+        ],
+    }
+}
+
+/// What a new user has to do before the first chat. `None` when everything is ready.
+fn first_steps(app: &App) -> Option<Element<'_, Message>> {
+    let missing = app.setup.is_some()
+        || app
+            .notice
+            .as_ref()
+            .is_some_and(|n| n.failure.problem == Problem::NotInstalled);
+    let no_model = matches!(&app.models, Models::Ready(models) if models.is_empty());
+    if !missing && !no_model {
+        return None;
+    }
+    let step = |done: bool, number: &'static str, title: &'static str, help: &'static str| {
+        let mark: Element<'_, Message> = if done {
+            Icon::Check.size(13.0).into()
+        } else {
+            text(number).size(13).font(theme::BOLD).into()
+        };
+        row![
+            container(mark)
+                .center(26)
+                .style(theme::outlined(theme::BLACK, theme::LINE, 13.0)),
+            column![
+                text(title).size(14).font(theme::BOLD).color(if done {
+                    theme::MUTED
+                } else {
+                    theme::WHITE
+                }),
+                text(help).size(12).color(theme::MUTED),
+            ]
+            .spacing(2)
+            .width(Fill),
+        ]
+        .spacing(12)
+        .align_y(Center)
     };
+    let small = |label: String, message: Option<Message>| {
+        button(text(label).size(13))
+            .padding([7, 12])
+            .style(theme::choice(true))
+            .on_press_maybe(message)
+    };
+    let install = step(
+        !missing,
+        "1",
+        "Install Ollama",
+        "The free program that runs the models.",
+    )
+    .push(missing.then(|| match app.setup {
+        Some(_) => small("Installing…".to_owned(), None),
+        None => small("Install".to_owned(), Some(Message::InstallOllama)),
+    }));
+    let pick = app.room().and_then(|room| {
+        let picks = catalog::picks(Shelf::Chat, room, app.client.context);
+        picks.into_iter().next()
+    });
+    let mut model = step(
+        false,
+        "2",
+        "Get a model",
+        "The brain that answers you. This one suits your computer.",
+    );
+    if let Some(pick) = pick {
+        let (label, message) = match app.downloads.first() {
+            Some(download) => (download.percent(), None),
+            None => (
+                format!(
+                    "{} {}  ·  {}",
+                    pick.family.name,
+                    pick.size.size,
+                    bytes(pick.choice.bytes())
+                ),
+                no_model.then(|| Message::Install(pick.choice.tag.clone())),
+            ),
+        };
+        model = model.push(small(label, message));
+    }
+    let model = model.push(
+        button(text("See all").size(13))
+            .padding([7, 12])
+            .style(theme::outline)
+            .on_press(Message::ShowModels(Shelf::Chat)),
+    );
+    let ask = step(
+        false,
+        "3",
+        "Ask something",
+        "Write a message below. The first answer takes a little longer.",
+    )
+    .push(
+        button(text("Read the guide").size(13))
+            .padding([7, 12])
+            .style(theme::outline)
+            .on_press(Message::Open(Page::Guide)),
+    );
+    let steps = column![install, model, ask].spacing(14);
+    Some(
+        container(steps)
+            .max_width(620)
+            .padding(18)
+            .style(theme::outlined(theme::SIDEBAR, theme::LINE, 16.0))
+            .into(),
+    )
+}
+
+/// A project's own page, with its instructions, documents and chats.
+fn project(app: &App, id: Id) -> Element<'_, Message> {
+    let Some(project) = app.project(id) else {
+        return space().into();
+    };
+    let title = |label, help| {
+        row![text(label).size(15).font(theme::BOLD), info(help)]
+            .spacing(6)
+            .align_y(Center)
+    };
+    let instructions = text_editor(&app.instructions)
+        .placeholder("For example: I study biology. Use simple English and short answers.")
+        .on_action(Message::Instructions)
+        .size(14)
+        .line_height(1.5)
+        .padding([12, 14])
+        .min_height(70)
+        .max_height(170)
+        .height(Shrink)
+        .wrapping(text::Wrapping::WordOrGlyph)
+        .style(theme::text_box);
+
+    let mut files = column![].spacing(6);
+    for file in &project.files {
+        files = files.push(
+            container(
+                row![
+                    Icon::File.size(14.0).color(theme::MUTED),
+                    container(text(shorten(&file.name, 60)).size(14)).width(Fill),
+                    text(pages(file.tokens)).size(12).color(theme::MUTED),
+                    icon_button(Icon::Trash)
+                        .on_press_with(|| Message::RemoveProjectFile(file.clone())),
+                ]
+                .spacing(10)
+                .align_y(Center),
+            )
+            .padding(iced::padding::all(5).left(14))
+            .style(theme::outlined(theme::SIDEBAR, theme::LINE, 10.0)),
+        );
+    }
+    let tokens: usize = project.files.iter().map(|f| f.tokens).sum();
+    if tokens > app.client.context as usize * 45 / 100 {
+        files = files.push(
+            text(
+                "These are more than the model can keep in mind at once. For each question, the \
+                 app picks the parts that fit best.",
+            )
+            .size(12)
+            .color(theme::MUTED),
+        );
+    }
+    let add = labelled(
+        Icon::Attach,
+        if app.reading > 0 {
+            "Reading…"
+        } else {
+            "Add documents"
+        },
+    )
+    .style(theme::outline)
+    .on_press_maybe((app.reading == 0).then_some(Message::PickFiles(Some(id))));
+
+    let chats: Vec<_> = app.chats_in(Some(id)).collect();
     let mut list = column![
         row![
             Icon::Folder.size(22.0),
-            text(name).size(24).font(theme::BOLD),
+            text(&project.name).size(24).font(theme::BOLD),
             space().width(Fill),
             labelled(Icon::Plus, "New chat")
                 .style(theme::outline)
@@ -194,12 +397,41 @@ fn group(app: &App, id: Id) -> Element<'_, Message> {
         ]
         .spacing(12)
         .align_y(Center),
-        text(count).size(13).color(theme::MUTED),
-        space().height(8),
+        column![
+            title(
+                "Instructions",
+                "Every chat in this project follows them. They are saved while you type."
+            ),
+            instructions
+        ]
+        .spacing(8),
+        column![
+            title(
+                "Documents",
+                "Every chat in this project can read them. PDF, Word, PowerPoint, text and code \
+                 files work. They stay on this computer."
+            ),
+            files,
+            add
+        ]
+        .spacing(8),
     ]
+    .spacing(24);
+    let mut rows = column![title(
+        "Chats",
+        "Write a message below to start a new chat in this project. To move an old chat here, \
+         click the three dots next to it in the list."
+    )]
     .spacing(8);
+    if chats.is_empty() {
+        rows = rows.push(
+            text("No chats yet. Write a message below to start one here.")
+                .size(13)
+                .color(theme::MUTED),
+        );
+    }
     for chat in chats {
-        list = list.push(
+        rows = rows.push(
             button(
                 row![
                     mode_icon(chat.mode).size(14.0).color(theme::MUTED),
@@ -221,7 +453,17 @@ fn group(app: &App, id: Id) -> Element<'_, Message> {
             .on_press(Message::Open(Page::Chat(chat.id))),
         );
     }
-    scroll(centered(app, container(list).padding([20, 0])))
+    list = list.push(rows);
+    quiet_scroll(centered(app, container(list).padding([20, 0])))
+}
+
+/// How long a document is, in words that everybody knows.
+fn pages(tokens: usize) -> String {
+    match tokens / 700 {
+        0 => "less than a page".to_owned(),
+        1 => "about 1 page".to_owned(),
+        n => format!("about {n} pages"),
+    }
 }
 
 pub fn scroll<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
@@ -269,9 +511,9 @@ fn messages(app: &App, id: Id) -> Element<'_, Message> {
             list = list.push(match (message.role, rendered) {
                 (Role::Assistant, Some(content)) => {
                     let writing = job.is_some() && i + 1 == last;
-                    reply(app, message, content, writing)
+                    reply(app, message, content, i, writing, i + 1 == last)
                 }
-                _ => question(&message.content),
+                _ => question(app, message, i, job.is_none() && app.job.is_none()),
             });
         }
     }
@@ -305,20 +547,68 @@ fn messages(app: &App, id: Id) -> Element<'_, Message> {
     .into()
 }
 
-fn question(content: &str) -> Element<'_, Message> {
+fn question<'a>(
+    app: &'a App,
+    message: &'a store::Message,
+    index: usize,
+    may_edit: bool,
+) -> Element<'a, Message> {
     let bubble = container(
-        text(content)
+        text(&message.content)
             .size(16)
             .line_height(1.5)
             .wrapping(text::Wrapping::WordOrGlyph),
     )
     .padding([12, 18])
     .style(theme::filled(theme::HOVER, 20.0));
+    let mut content = column![].spacing(6).align_x(Right);
+    for file in &message.attachments {
+        content = content.push(attachment(app, file));
+    }
+    let buttons = row![
+        copy_button(&message.content, app.copied.as_deref()),
+        icon_button(Icon::Pencil).on_press_maybe(may_edit.then_some(Message::Edit(index))),
+    ];
+    let content = content.push(bubble).push(buttons);
     // At most four fifths of the line, on the right.
     row![
         space().width(FillPortion(1)),
-        right(bubble).width(FillPortion(4))
+        right(content).width(FillPortion(4))
     ]
+    .into()
+}
+
+/// A picture, or the name of a document.
+fn attachment<'a>(app: &'a App, file: &'a Attachment) -> Element<'a, Message> {
+    match app.thumbnails.get(&file.file) {
+        Some(picture) => image(picture.clone()).width(240).into(),
+        None => file_chip(file.kind, &file.name, None),
+    }
+}
+
+fn file_chip<'a>(kind: Kind, name: &str, remove: Option<Message>) -> Element<'a, Message> {
+    let icon = match kind {
+        Kind::Document => Icon::File,
+        Kind::Picture => Icon::Image,
+    };
+    let close = remove.map(|message| {
+        icon_button(Icon::Close)
+            .width(22)
+            .height(22)
+            .on_press(message)
+    });
+    container(
+        row![
+            icon.size(13.0).color(theme::MUTED),
+            text(shorten(name, 34)).size(13)
+        ]
+        .push(close)
+        .spacing(8)
+        .align_y(Center)
+        .height(24),
+    )
+    .padding([4, 12])
+    .style(theme::outlined(theme::PANEL, theme::LINE, 10.0))
     .into()
 }
 
@@ -326,28 +616,104 @@ fn reply<'a>(
     app: &'a App,
     message: &'a store::Message,
     content: &'a markdown::Content,
+    index: usize,
     writing: bool,
+    last: bool,
 ) -> Element<'a, Message> {
     let viewer = Viewer {
         copied: app.copied.as_deref(),
     };
-    let body = markdown::view_with(content.items(), markdown_settings(), &viewer);
+    let body = markdown::view_with(content.items(), markdown_settings(16), &viewer);
     if writing {
-        return container(body).width(Fill).into();
+        return column![]
+            .push(thoughts_so_far(message))
+            .push(body)
+            .spacing(10)
+            .width(Fill)
+            .into();
     }
+    let thoughts = message.thinking.as_ref().map(|thoughts| {
+        let open = app.thoughts == Some(index);
+        let arrow = if open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        };
+        let head = button(
+            row![
+                Icon::Brain.size(13.0),
+                text("Thoughts").size(13),
+                arrow.size(12.0)
+            ]
+            .spacing(7)
+            .align_y(Center),
+        )
+        .padding([5, 10])
+        .style(theme::ghost_muted)
+        .on_press(Message::ToggleThoughts(index));
+        column![head].push(open.then(|| {
+            container(
+                text(thoughts.trim())
+                    .size(14)
+                    .line_height(1.5)
+                    .color(theme::MUTED)
+                    .wrapping(text::Wrapping::WordOrGlyph),
+            )
+            .width(Fill)
+            .padding([12, 16])
+            .style(theme::outlined(theme::SIDEBAR, theme::LINE, 12.0))
+        }))
+    });
     let mut facts = Vec::new();
     if let Some(speed) = message.tokens_per_second {
         facts.push(format!("{speed:.1} tokens/s"));
     }
     facts.extend(message.model.as_deref().map(short_name));
     facts.extend(message.note.clone());
-    let footer = row![
-        copy_button(&message.content, viewer.copied),
-        text(facts.join("  ·  ")).size(12).color(theme::MUTED),
-    ]
-    .spacing(6)
-    .align_y(Center);
-    column![body, footer].spacing(10).width(Fill).into()
+    facts.extend(message.read.clone());
+    let again = last.then(|| {
+        tip_above(
+            icon_button(Icon::Again).on_press_maybe(app.job.is_none().then_some(Message::Again)),
+            "Answer again",
+        )
+    });
+    let read = message.read.is_some().then(|| {
+        info(
+            "Your files are longer than what the model can keep in mind, so it got the parts that \
+             fit your question best. You can raise “Memory of the model” in the settings, or ask \
+             about one part at a time.",
+        )
+    });
+    let footer = row![copy_button(&message.content, viewer.copied)]
+        .push(again)
+        .push(text(facts.join("  ·  ")).size(12).color(theme::MUTED))
+        .push(read)
+        .spacing(6)
+        .align_y(Center);
+    column![]
+        .push(thoughts)
+        .push(body)
+        .push(footer)
+        .spacing(10)
+        .width(Fill)
+        .into()
+}
+
+/// The newest part of what the model thinks, so that the waiting is less boring.
+fn thoughts_so_far(message: &store::Message) -> Option<Element<'_, Message>> {
+    let thoughts = message.thinking.as_ref()?;
+    if !message.content.is_empty() {
+        return None;
+    }
+    let start = thoughts.char_indices().rev().nth(260).map_or(0, |(i, _)| i);
+    Some(
+        text(shorten(&thoughts[start..], 280))
+            .size(13)
+            .line_height(1.5)
+            .color(theme::FAINT)
+            .wrapping(text::Wrapping::WordOrGlyph)
+            .into(),
+    )
 }
 
 fn copy_button<'a>(content: &'a str, copied: Option<&str>) -> Element<'a, Message> {
@@ -378,7 +744,16 @@ fn progress(job: &Job) -> Element<'_, Message> {
     text(label).size(14).color(theme::MUTED).into()
 }
 
-fn markdown_settings() -> markdown::Settings {
+/// Text with formatting, for the guide.
+pub fn markdown_view(content: &markdown::Content, size: u32) -> Element<'_, Message> {
+    markdown::view_with(
+        content.items(),
+        markdown_settings(size),
+        &Viewer { copied: None },
+    )
+}
+
+fn markdown_settings(size: u32) -> markdown::Settings {
     let style = markdown::Style {
         font: theme::UI,
         inline_code_highlight: markdown::Highlight {
@@ -400,7 +775,7 @@ fn markdown_settings() -> markdown::Settings {
         h6_size: 16.0.into(),
         code_size: 14.0.into(),
         spacing: 16.0.into(),
-        ..markdown::Settings::with_text_size(16, style)
+        ..markdown::Settings::with_text_size(size, style)
     }
 }
 
@@ -546,9 +921,11 @@ fn notice_card<'a>(notice: &'a Notice, copied: Option<&str>) -> Element<'a, Mess
         }
     } else if let Some(retry) = &notice.retry {
         let label = match (notice.failure.problem, retry) {
-            (Problem::RamWarning, _) => "Load anyway",
-            (Problem::NotRunning, _) => "Start Ollama",
-            _ => "Try again",
+            (Problem::RamWarning, _) => "Load anyway".to_owned(),
+            (Problem::NotRunning, _) => "Start Ollama".to_owned(),
+            (_, Retry::Pictures) => "Show models that can see".to_owned(),
+            (_, Retry::Use(model)) => format!("Use {}", short_name(&model.name)),
+            _ => "Try again".to_owned(),
         };
         buttons = buttons.push(
             button(text(label).size(13))
@@ -603,7 +980,11 @@ fn notice_card<'a>(notice: &'a Notice, copied: Option<&str>) -> Element<'a, Mess
 fn composer(app: &App) -> Element<'_, Message> {
     let input = text_editor(&app.input)
         .id(INPUT)
-        .placeholder("Write a message")
+        .placeholder(if app.editing.is_some() {
+            "Change your message"
+        } else {
+            "Write a message"
+        })
         .on_action(Message::Input)
         .key_binding(|press| {
             let enter = press.key == Key::Named(Named::Enter);
@@ -616,7 +997,7 @@ fn composer(app: &App) -> Element<'_, Message> {
         })
         .size(16)
         .line_height(1.5)
-        .padding(iced::padding::vertical(16).left(20).right(62))
+        .padding(iced::padding::vertical(16).left(54).right(62))
         .min_height(24)
         .max_height(180)
         .height(Shrink)
@@ -633,7 +1014,9 @@ fn composer(app: &App) -> Element<'_, Message> {
     let action = if app.job.is_some() {
         round(Icon::Stop).on_press(Message::Stop)
     } else {
-        let ready = !app.input.text().trim().is_empty() && !app.is_starting();
+        let something =
+            !app.input.text().trim().is_empty() || !app.pending.is_empty() || !app.kept.is_empty();
+        let ready = something && !app.is_starting() && app.reading == 0;
         round(Icon::ArrowUp).on_press_maybe(ready.then_some(Message::Send))
     };
     let action = container(action)
@@ -642,11 +1025,85 @@ fn composer(app: &App) -> Element<'_, Message> {
         .width(Fill)
         .padding(10);
 
-    column![stack![input, action], pickers(app)]
+    let attach = container(tip_above(
+        button(container(Icon::Attach.size(17.0)).center(Fill))
+            .padding(0)
+            .width(36)
+            .height(36)
+            .style(theme::ghost_muted)
+            .on_press(Message::PickFiles(None)),
+        "Add documents or pictures  ·  Ctrl + O",
+    ))
+    .align_bottom(Fill)
+    .padding(10);
+
+    let editing = app.editing.map(|_| {
+        row![
+            Icon::Pencil.size(12.0).color(theme::MUTED),
+            text("Sending replaces your old message and everything after it.")
+                .size(12)
+                .color(theme::MUTED),
+            button(text("Cancel").size(12))
+                .padding([3, 9])
+                .style(theme::link)
+                .on_press(Message::StopEditing),
+        ]
+        .spacing(8)
+        .align_y(Center)
+    });
+    column![]
+        .push(editing)
+        .push(new_files(app))
+        .push(stack![input, attach, action])
+        .push(pickers(app))
         .push(suggestions(app))
         .spacing(8)
         .padding(iced::padding::bottom(14))
         .into()
+}
+
+/// The files that will be sent with the message.
+fn new_files(app: &App) -> Option<Element<'_, Message>> {
+    if app.pending.is_empty() && app.kept.is_empty() && app.reading == 0 {
+        return None;
+    }
+    let kept = app
+        .kept
+        .iter()
+        .enumerate()
+        .map(|(i, file)| file_chip(file.kind, &file.name, Some(Message::RemoveKept(i))));
+    let pending = app.pending.iter().enumerate().map(|(i, file)| {
+        let remove = Message::RemovePending(i);
+        match &file.thumbnail {
+            Some(picture) => stack![
+                image(picture.clone()).height(72),
+                container(
+                    icon_button(Icon::Close)
+                        .width(22)
+                        .height(22)
+                        .style(theme::outline)
+                        .on_press(remove)
+                )
+                .align_right(Fill)
+                .padding(3)
+            ]
+            .into(),
+            None => file_chip(file.contents.kind, &file.name, Some(remove)),
+        }
+    });
+    let reading = (app.reading > 0).then(|| {
+        text("Reading the file…")
+            .size(13)
+            .color(theme::MUTED)
+            .into()
+    });
+    Some(
+        iced::widget::Row::with_children(kept.chain(pending).chain(reading))
+            .spacing(8)
+            .align_y(Center)
+            .wrap()
+            .into(),
+    )
 }
 
 fn pickers(app: &App) -> Element<'_, Message> {
@@ -711,8 +1168,24 @@ fn pickers(app: &App) -> Element<'_, Message> {
         .into()
     };
 
+    let think = app.model().filter(|m| app.thinks(&m.name)).map(|_| {
+        tip(
+            button(
+                row![Icon::Brain.size(13.0), text("Think").size(13)]
+                    .spacing(7)
+                    .align_y(Center),
+            )
+            .padding([7, 12])
+            .style(theme::toggle(app.settings.think))
+            .on_press(Message::ToggleThink),
+            "The model thinks before it answers. Better for maths and hard questions, but much \
+             slower."
+                .to_owned(),
+        )
+    });
     row![
         model,
+        think,
         space().width(Fill),
         dropdown(Mode::ALL.to_vec(), Some(mode), Message::PickMode).style(theme::picker),
         tone,
@@ -726,7 +1199,8 @@ fn pickers(app: &App) -> Element<'_, Message> {
 fn suggestions(app: &App) -> Option<Element<'_, Message>> {
     let (mode, _) = mode_and_tone(app);
     let current = app.model()?;
-    if catalog::category(&current.name) == mode {
+    // On an empty page there are other things to look at, and a model for everything is fine.
+    if catalog::category(&current.name) == mode || mode == Mode::Normal {
         return None;
     }
     let suits = |m: &&Model| catalog::category(&m.name) == mode;
@@ -793,7 +1267,7 @@ mod tests {
         let markdown::Item::Paragraph(text) = &content.items()[0] else {
             panic!("not a paragraph");
         };
-        let mut spans = text.spans(markdown_settings().style).to_vec();
+        let mut spans = text.spans(markdown_settings(16).style).to_vec();
         separate_styles(&mut spans);
         let all: String = spans.iter().map(|s| s.text.as_ref()).collect();
         assert_eq!(all, "the reverse (\u{200b}word), and x or y, ok");

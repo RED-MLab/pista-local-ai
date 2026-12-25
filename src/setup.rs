@@ -1,7 +1,7 @@
 //! Installing or updating Ollama with its official installer, so that nobody needs a terminal.
 
 use crate::{ollama::Failure, prompt::shorten, system};
-use iced::futures::{Stream, channel::mpsc};
+use iced::futures::{Stream, StreamExt, channel::mpsc, stream};
 use std::{
     io::{self, Read},
     process::{Command, Stdio},
@@ -122,18 +122,22 @@ pub fn install() -> impl Stream<Item = Event> {
     run(command())
 }
 
+/// Nothing happens before somebody listens to the stream.
 fn run(mut command: Command) -> impl Stream<Item = Event> {
-    let (sender, receiver) = mpsc::unbounded();
-    std::thread::spawn(move || {
-        let result = follow(&mut command, |event| {
-            let _ = sender.unbounded_send(event);
+    stream::once(async move {
+        let (sender, receiver) = mpsc::unbounded();
+        std::thread::spawn(move || {
+            let result = follow(&mut command, |event| {
+                let _ = sender.unbounded_send(event);
+            });
+            let _ = sender.unbounded_send(match result {
+                Ok(()) => Event::Done,
+                Err(failure) => Event::Failed(failure),
+            });
         });
-        let _ = sender.unbounded_send(match result {
-            Ok(()) => Event::Done,
-            Err(failure) => Event::Failed(failure),
-        });
-    });
-    receiver
+        receiver
+    })
+    .flatten()
 }
 
 fn follow(command: &mut Command, mut send: impl FnMut(Event)) -> Result<(), Failure> {
@@ -323,7 +327,6 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_whole_installation() {
-        use iced::futures::StreamExt;
         let script = |text: &str| {
             let mut command = Command::new("sh");
             command.args(["-c", text]);
@@ -342,6 +345,14 @@ mod tests {
         assert!(matches!(&bad[..], [Event::Failed(f)] if f.title.contains("full")));
         let cancelled = script("exit 126").await;
         assert!(matches!(&cancelled[..], [Event::Failed(f)] if f.title.contains("cancelled")));
+
+        // Just making the stream must not start anything.
+        let mark = std::env::temp_dir().join(format!("pista-setup-{}", crate::store::new_id()));
+        let mut command = Command::new("touch");
+        command.arg(&mark);
+        drop(run(command));
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!mark.exists());
 
         let missing = run(Command::new("/no/such/program"))
             .collect::<Vec<_>>()

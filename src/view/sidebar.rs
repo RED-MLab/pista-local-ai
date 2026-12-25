@@ -1,78 +1,75 @@
-//! The left side: new chat, groups, chats and the profile.
+//! The left side: new chat, projects, chats and the profile.
 
-use super::{icon_button, labelled};
+use super::{icon_button, info, labelled};
 use crate::{
-    app::{App, Item, Message, Page, RENAME},
+    app::{App, Item, Message, Page, RENAME, SEARCH},
     catalog::Shelf,
     prompt::shorten,
-    store::{Chat, Group},
+    store::{Chat, Project},
     theme::{self, Icon},
     widget::{popover, smooth},
 };
 use iced::{
     Center, Element, Fill, Right,
     widget::{
-        button, column, container, hover, row, scrollable, space, stack, text, text_input, tooltip,
+        Column, button, column, container, hover, image, row, scrollable, space, stack, text,
+        text_input, tooltip,
     },
 };
+use std::sync::LazyLock;
+
+static LOGO: LazyLock<image::Handle> = LazyLock::new(|| {
+    let png = include_bytes!("../../assets/icons/logo-64.png");
+    let logo = ::image::load_from_memory(png)
+        .unwrap_or_default()
+        .into_rgba8();
+    image::Handle::from_rgba(logo.width(), logo.height(), logo.into_raw())
+});
 
 const WIDTH: f32 = 264.0;
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let top = row![
-        container(text("Pista Local AI").size(15).font(theme::BOLD))
-            .padding(iced::padding::left(14)),
+        image(LOGO.clone()).width(24).height(24),
+        text("Pista Local AI").size(15).font(theme::BOLD),
         space().width(Fill),
         toggle(),
     ]
+    .spacing(9)
     .align_y(Center);
+    let search = text_input("Search chats", &app.search)
+        .id(SEARCH)
+        .on_input(Message::Search)
+        .icon(text_input::Icon {
+            font: theme::ICONS,
+            code_point: Icon::Search.char(),
+            size: Some(13.0.into()),
+            spacing: 9.0,
+            side: text_input::Side::Left,
+        })
+        .size(14)
+        .padding([8, 14])
+        .style(theme::search);
     let new_chat = container(
         column![
-            top,
+            container(top).padding(iced::padding::left(10)),
             labelled(Icon::Plus, "New chat")
                 .width(Fill)
                 .padding([10, 14])
                 .style(theme::outline)
                 .on_press(Message::NewChat),
             models_row(app),
+            search,
         ]
-        .spacing(8),
+        .spacing(6),
     )
-    .padding(iced::padding::all(12).bottom(10));
+    .padding(iced::padding::all(12).bottom(8));
 
-    let groups_title = row![
-        heading("Groups"),
-        space().width(Fill),
-        icon_button(Icon::FolderPlus).on_press(Message::NewGroup),
-    ]
-    .align_y(Center);
-
-    let mut list = column![groups_title].spacing(2);
-    for group in &app.groups {
-        list = list.push(group_row(app, group));
-        if group.expanded {
-            let mut chats = app.chats_in(Some(group.id)).peekable();
-            if chats.peek().is_none() {
-                list = list.push(hint("No chats yet", 40));
-            }
-            for chat in chats {
-                list = list.push(chat_row(app, chat, 24));
-            }
-        }
-    }
-    if app.groups.is_empty() {
-        list = list.push(hint("Make a group to keep related chats together.", 10));
-    }
-
-    list = list.push(space().height(14)).push(heading("Chats"));
-    let mut chats = app.chats_in(None).peekable();
-    if chats.peek().is_none() {
-        list = list.push(hint("Your chats will appear here.", 10));
-    }
-    for chat in chats {
-        list = list.push(chat_row(app, chat, 27));
-    }
-
+    let list = if app.search.trim().is_empty() {
+        everything(app)
+    } else {
+        results(app)
+    };
     let list = smooth(
         scrollable(container(list).padding([4, 12]))
             .direction(scrollable::Direction::Vertical(
@@ -91,6 +88,78 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .height(Fill)
         .style(theme::filled(theme::SIDEBAR, 0.0))
         .into()
+}
+
+/// The projects, then the pinned chats and the others.
+fn everything(app: &App) -> Column<'_, Message> {
+    let title = row![
+        heading("Projects"),
+        info(
+            "A project keeps chats about one topic together. It can have its own instructions \
+             and documents that all its chats know."
+        ),
+        space().width(Fill),
+        super::tip(
+            icon_button(Icon::FolderPlus).on_press(Message::NewProject),
+            "New project".to_owned()
+        ),
+    ]
+    .align_y(Center);
+    let mut list = column![title].spacing(2);
+    for project in &app.projects {
+        list = list.push(project_row(app, project));
+        if project.expanded {
+            let mut chats = app.chats_in(Some(project.id)).peekable();
+            if chats.peek().is_none() {
+                list = list.push(hint("No chats yet", 40));
+            }
+            for chat in chats {
+                list = list.push(chat_row(app, chat, 24));
+            }
+        }
+    }
+    if app.projects.is_empty() {
+        list = list.push(hint(
+            "Make a project for your studies, work or a hobby.",
+            10,
+        ));
+    }
+
+    let mut pinned = app.chats_in(None).filter(|c| c.pinned).peekable();
+    if pinned.peek().is_some() {
+        list = list.push(space().height(14)).push(heading("Pinned"));
+        for chat in pinned {
+            list = list.push(chat_row(app, chat, 27));
+        }
+    }
+    list = list.push(space().height(14)).push(heading("Chats"));
+    let mut chats = app.chats_in(None).filter(|c| !c.pinned).peekable();
+    if chats.peek().is_none() {
+        list = list.push(hint("Your chats will appear here.", 10));
+    }
+    for chat in chats {
+        list = list.push(chat_row(app, chat, 27));
+    }
+    list
+}
+
+/// The chats with the searched words in their title or in a message.
+fn results(app: &App) -> Column<'_, Message> {
+    let search = app.search.to_lowercase();
+    let words: Vec<_> = search.split_whitespace().collect();
+    let mut list = column![heading("Found")].spacing(2);
+    let mut none = true;
+    for chat in &app.chats {
+        let title = chat.title.to_lowercase();
+        if words.iter().all(|w| title.contains(w)) || app.found.contains(&chat.id) {
+            none = false;
+            list = list.push(plain_chat_row(app, chat, 27));
+        }
+    }
+    if none {
+        list = list.push(hint("No chat has these words.", 10));
+    }
+    list
 }
 
 /// Hides the sidebar or brings it back.
@@ -149,9 +218,9 @@ fn hint<'a>(label: &'a str, left: u32) -> Element<'a, Message> {
         .into()
 }
 
-fn group_row<'a>(app: &'a App, group: &'a Group) -> Element<'a, Message> {
-    let item = Item::Group(group.id);
-    let arrow = if group.expanded {
+fn project_row<'a>(app: &'a App, project: &'a Project) -> Element<'a, Message> {
+    let item = Item::Project(project.id);
+    let arrow = if project.expanded {
         Icon::ChevronDown
     } else {
         Icon::ChevronRight
@@ -159,14 +228,14 @@ fn group_row<'a>(app: &'a App, group: &'a Group) -> Element<'a, Message> {
     let toggle = icon_button(arrow)
         .width(24)
         .height(24)
-        .on_press(Message::ToggleGroup(group.id));
+        .on_press(Message::ToggleProject(project.id));
     if let Some(field) = rename_field(app, item) {
         return row![toggle, field].spacing(2).align_y(Center).into();
     }
-    let selected = app.page == Page::Group(group.id);
+    let selected = app.page == Page::Project(project.id);
     let label = row![
         Icon::Folder.size(14.0),
-        text(shorten(&group.name, 22))
+        text(shorten(&project.name, 22))
             .size(14)
             .wrapping(text::Wrapping::None)
     ]
@@ -177,7 +246,7 @@ fn group_row<'a>(app: &'a App, group: &'a Group) -> Element<'a, Message> {
         with_menu(
             app,
             item,
-            sidebar_button(label, selected, Page::Group(group.id))
+            sidebar_button(label, selected, Page::Project(project.id))
         )
     ]
     .spacing(2)
@@ -186,19 +255,22 @@ fn group_row<'a>(app: &'a App, group: &'a Group) -> Element<'a, Message> {
 }
 
 fn chat_row<'a>(app: &'a App, chat: &'a Chat, max: usize) -> Element<'a, Message> {
+    let indent = if chat.project.is_some() { 26 } else { 0 };
+    container(plain_chat_row(app, chat, max))
+        .padding(iced::padding::left(indent))
+        .into()
+}
+
+fn plain_chat_row<'a>(app: &'a App, chat: &'a Chat, max: usize) -> Element<'a, Message> {
     let item = Item::Chat(chat.id);
     let field = rename_field(app, item);
-    let content = field.unwrap_or_else(|| {
+    field.unwrap_or_else(|| {
         let page = Page::Chat(chat.id);
         let label = text(shorten(&chat.title, max))
             .size(14)
             .wrapping(text::Wrapping::None);
         with_menu(app, item, sidebar_button(label, app.page == page, page))
-    });
-    let indent = if chat.group.is_some() { 26 } else { 0 };
-    container(content)
-        .padding(iced::padding::left(indent))
-        .into()
+    })
 }
 
 fn sidebar_button<'a>(
@@ -262,28 +334,47 @@ fn menu<'a>(app: &'a App, item: Item) -> Element<'a, Message> {
             .on_press(Message::Rename(item))
     ];
     if let Item::Chat(id) = item {
-        let current = app.chat(id).and_then(|c| c.group);
+        let entry = |icon, label: &'static str, message| {
+            labelled(icon, label)
+                .width(Fill)
+                .style(theme::ghost)
+                .on_press(message)
+        };
+        let pinned = app.chat(id).is_some_and(|c| c.pinned);
+        let in_project = app.chat(id).is_some_and(|c| c.project.is_some());
+        items = items
+            .push((!in_project).then(|| {
+                let (icon, label) = if pinned {
+                    (Icon::PinOff, "Unpin")
+                } else {
+                    (Icon::Pin, "Pin to the top")
+                };
+                entry(icon, label, Message::Pin(id))
+            }))
+            .push(entry(Icon::Copy, "Make a copy", Message::Duplicate(id)))
+            .push(entry(Icon::Save, "Save as file", Message::Export(id)));
+        let current = app.chat(id).and_then(|c| c.project);
         let mut places = column![];
-        for group in app.groups.iter().filter(|g| Some(g.id) != current) {
+        for project in app.projects.iter().filter(|g| Some(g.id) != current) {
             places = places.push(
-                labelled(Icon::Folder, shorten(&group.name, 20))
+                labelled(Icon::Folder, shorten(&project.name, 20))
                     .width(Fill)
                     .style(theme::ghost)
                     .on_press(Message::Move {
                         chat: id,
-                        to: Some(group.id),
+                        to: Some(project.id),
                     }),
             );
         }
         if current.is_some() {
             places = places.push(
-                labelled(Icon::Close, "Take out of group")
+                labelled(Icon::Close, "Take out of project")
                     .width(Fill)
                     .style(theme::ghost)
                     .on_press(Message::Move { chat: id, to: None }),
             );
         }
-        if current.is_some() || !app.groups.is_empty() {
+        if current.is_some() || !app.projects.is_empty() {
             items = items.push(heading("Move to")).push(
                 container(smooth(scrollable(places).style(theme::scrollbar))).max_height(190),
             );
@@ -329,9 +420,16 @@ fn profile(app: &App) -> Element<'_, Message> {
             )
             .width(Fill)
             .clip(true),
-            icon_button(Icon::Settings).on_press(Message::OpenSettings),
+            super::tip_above(
+                icon_button(Icon::Help).on_press(Message::Open(Page::Guide)),
+                "Guide  ·  F1"
+            ),
+            super::tip_above(
+                icon_button(Icon::Settings).on_press(Message::OpenSettings),
+                "Settings  ·  Ctrl + ,"
+            ),
         ]
-        .spacing(10)
+        .spacing(6)
         .align_y(Center),
     )
     .padding([12, 14])

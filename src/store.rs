@@ -3,14 +3,16 @@
 //! ```text
 //! ~/.local/share/pista-local-ai/
 //!   settings.json      name, model, default mode and tones, layout
-//!   groups.json        the groups in the sidebar
+//!   groups.json        the projects in the sidebar, which were called groups before
 //!   chats/<id>.json    one file per chat, with its messages
+//!   files/             the text of added documents, and small copies of pictures
 //!   ollama.log         what Ollama printed, when the app started it
 //! ```
 //!
 //! Only the chat that is open has its messages in memory.
 
 use crate::{
+    files::{Attachment, Contents},
     prompt::{Mode, Tone},
     system::{self, Correction},
 };
@@ -40,6 +42,44 @@ pub struct Settings {
     pub width: Width,
     /// RAM and graphics memory that the user typed in.
     pub hardware: Correction,
+    /// How many tokens a model can keep in mind. Without a number, the app picks one.
+    pub context: Option<u32>,
+    pub creativity: Creativity,
+    /// Whether models that can reason do it before they answer.
+    pub think: bool,
+}
+
+/// How much the model varies its words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Creativity {
+    Precise,
+    #[default]
+    Balanced,
+    Creative,
+}
+
+impl Creativity {
+    pub const ALL: [Creativity; 3] = [
+        Creativity::Precise,
+        Creativity::Balanced,
+        Creativity::Creative,
+    ];
+
+    /// The number for Ollama, or `None` for what the model's makers chose.
+    pub fn temperature(self) -> Option<f32> {
+        match self {
+            Creativity::Precise => Some(0.2),
+            Creativity::Balanced => None,
+            Creativity::Creative => Some(1.2),
+        }
+    }
+}
+
+impl fmt::Display for Creativity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, f)
+    }
 }
 
 /// How wide the column with the messages may become.
@@ -84,17 +124,25 @@ impl Default for Settings {
             sidebar_hidden: false,
             width: Width::default(),
             hardware: Correction::default(),
+            context: None,
+            creativity: Creativity::default(),
+            think: false,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Group {
+/// Chats that belong together, with instructions and files that all of them know.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Project {
     pub id: Id,
     pub name: String,
     /// Whether its chats are listed in the sidebar.
     #[serde(default)]
     pub expanded: bool,
+    #[serde(default)]
+    pub instructions: String,
+    #[serde(default)]
+    pub files: Vec<Attachment>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +163,14 @@ pub struct Message {
     /// Why the reply is not complete, if it isn't.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What the model thought before it answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<String>,
+    /// How much of long documents the model read for this reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
 }
 
 impl Message {
@@ -125,6 +181,9 @@ impl Message {
             model: None,
             tokens_per_second: None,
             note: None,
+            thinking: None,
+            read: None,
+            attachments: Vec::new(),
         }
     }
 }
@@ -134,12 +193,16 @@ impl Message {
 pub struct Chat {
     pub id: Id,
     pub title: String,
-    #[serde(default)]
-    pub group: Option<Id>,
+    /// Files still say "group", so that chats from older versions stay in their project.
+    #[serde(default, rename = "group")]
+    pub project: Option<Id>,
     #[serde(default)]
     pub mode: Mode,
     #[serde(default)]
     pub tone: Tone,
+    /// Whether it stays at the top of the sidebar.
+    #[serde(default)]
+    pub pinned: bool,
     /// Unix time in seconds.
     #[serde(default)]
     pub updated: u64,
@@ -162,7 +225,7 @@ struct MessagesOnly {
 #[derive(Debug, Default)]
 pub struct Loaded {
     pub settings: Settings,
-    pub groups: Vec<Group>,
+    pub projects: Vec<Project>,
     /// Newest first.
     pub chats: Vec<Chat>,
     /// Files that could not be read. They are kept, never overwritten.
@@ -194,7 +257,7 @@ impl Store {
     pub fn load(&self) -> Loaded {
         let mut problems = Vec::new();
         let settings = self.read_or_set_aside("settings.json", &mut problems);
-        let groups: Vec<Group> = self.read_or_set_aside("groups.json", &mut problems);
+        let projects: Vec<Project> = self.read_or_set_aside("groups.json", &mut problems);
         let mut chats = Vec::new();
         for entry in fs::read_dir(self.dir.join("chats"))
             .into_iter()
@@ -211,19 +274,19 @@ impl Store {
                 Err(e) => problems.push(format!("{}: {e}", path.display())),
             }
         }
-        // A chat whose group is gone must stay reachable.
+        // A chat whose project is gone must stay reachable.
         for chat in &mut chats {
             if chat
-                .group
-                .is_some_and(|id| groups.iter().all(|g| g.id != id))
+                .project
+                .is_some_and(|id| projects.iter().all(|g| g.id != id))
             {
-                chat.group = None;
+                chat.project = None;
             }
         }
         chats.sort_by_key(|c| std::cmp::Reverse((c.updated, c.id)));
         Loaded {
             settings,
-            groups,
+            projects,
             chats,
             problems,
         }
@@ -233,8 +296,8 @@ impl Store {
         self.write("settings.json", settings)
     }
 
-    pub fn save_groups(&self, groups: &[Group]) -> io::Result<()> {
-        self.write("groups.json", &groups)
+    pub fn save_projects(&self, projects: &[Project]) -> io::Result<()> {
+        self.write("groups.json", &projects)
     }
 
     pub fn save_chat(&self, chat: &Chat, messages: &[Message]) -> io::Result<()> {
@@ -248,11 +311,67 @@ impl Store {
         read::<MessagesOnly>(&self.chat_path(id)).map(|f| f.messages)
     }
 
+    /// Deletes a chat together with its documents and pictures.
     pub fn delete_chat(&self, id: Id) -> io::Result<()> {
+        for message in self.messages(id).unwrap_or_default() {
+            self.delete_files(&message.attachments);
+        }
         match fs::remove_file(self.chat_path(id)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         }
+    }
+
+    /// The chats in `ids` that have all words of `search` in one of their messages.
+    pub fn search(&self, ids: &[Id], search: &str) -> Vec<Id> {
+        let search = search.to_lowercase();
+        let words: Vec<_> = search.split_whitespace().collect();
+        let has_all = |message: &Message| {
+            let text = message.content.to_lowercase();
+            words.iter().all(|w| text.contains(w))
+        };
+        ids.iter()
+            .copied()
+            .filter(|id| self.messages(*id).is_ok_and(|m| m.iter().any(has_all)))
+            .collect()
+    }
+
+    /// Keeps a copy of a file that the user added.
+    pub fn add_file(&self, name: String, contents: &Contents) -> io::Result<Attachment> {
+        let file = format!("{}.{}", new_id(), contents.extension());
+        self.write_bytes(&format!("files/{file}"), &contents.data)?;
+        Ok(Attachment {
+            name,
+            kind: contents.kind,
+            file,
+            tokens: contents.tokens,
+        })
+    }
+
+    pub fn read_file(&self, attachment: &Attachment) -> io::Result<Vec<u8>> {
+        fs::read(self.file_path(attachment))
+    }
+
+    pub fn copy_file(&self, attachment: &Attachment) -> io::Result<Attachment> {
+        let contents = Contents {
+            kind: attachment.kind,
+            data: self.read_file(attachment)?,
+            tokens: attachment.tokens,
+        };
+        self.add_file(attachment.name.clone(), &contents)
+    }
+
+    /// Files that are gone already are fine.
+    pub fn delete_files(&self, attachments: &[Attachment]) {
+        for attachment in attachments {
+            let _ = fs::remove_file(self.file_path(attachment));
+        }
+    }
+
+    /// Only the last part of the name is used, so it can't lead out of the folder.
+    fn file_path(&self, attachment: &Attachment) -> PathBuf {
+        let name = Path::new(&attachment.file).file_name();
+        self.dir.join("files").join(name.unwrap_or_default())
     }
 
     fn chat_path(&self, id: Id) -> PathBuf {
@@ -280,12 +399,16 @@ impl Store {
 
     /// Writes to a temporary file first, so a crash never leaves a half-written one.
     fn write<T: Serialize>(&self, name: &str, value: &T) -> io::Result<()> {
+        self.write_bytes(name, &serde_json::to_vec_pretty(value)?)
+    }
+
+    fn write_bytes(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         let path = self.dir.join(name);
         if let Some(parent) = path.parent() {
             system::create_private_dir(parent)?;
         }
         let temp = path.with_extension("tmp");
-        fs::write(&temp, serde_json::to_vec_pretty(value)?)?;
+        fs::write(&temp, bytes)?;
         fs::rename(&temp, &path)
     }
 }
@@ -341,13 +464,14 @@ mod tests {
         Store::new(dir)
     }
 
-    fn chat(id: Id, updated: u64, group: Option<Id>) -> Chat {
+    fn chat(id: Id, updated: u64, project: Option<Id>) -> Chat {
         Chat {
             id,
             title: format!("Chat {id}"),
-            group,
+            project,
             mode: Mode::Education,
             tone: Tone("like a pirate".into()),
+            pinned: id == 1,
             updated,
         }
     }
@@ -363,22 +487,24 @@ mod tests {
             custom_tones: vec![Tone("like a pirate".into())],
             ..Settings::default()
         };
-        let groups = vec![Group {
+        let projects = vec![Project {
             id: 7,
             name: "Study".into(),
             expanded: true,
+            instructions: "Use British spelling.".into(),
+            files: Vec::new(),
         }];
         let mut reply = Message::new(Role::Assistant, "**Hi**".into());
         reply.tokens_per_second = Some(12.5);
         let messages = vec![Message::new(Role::User, "Hello".into()), reply];
         s.save_settings(&settings).unwrap();
-        s.save_groups(&groups).unwrap();
+        s.save_projects(&projects).unwrap();
         s.save_chat(&chat(1, 10, Some(7)), &messages).unwrap();
         s.save_chat(&chat(2, 20, None), &[]).unwrap();
 
         let loaded = s.load();
         assert_eq!(loaded.settings, settings);
-        assert_eq!(loaded.groups, groups);
+        assert_eq!(loaded.projects, projects);
         assert_eq!(loaded.chats, vec![chat(2, 20, None), chat(1, 10, Some(7))]);
         assert_eq!(s.messages(1).unwrap(), messages);
         assert!(loaded.problems.is_empty());
@@ -386,6 +512,50 @@ mod tests {
         s.delete_chat(1).unwrap();
         s.delete_chat(1).unwrap();
         assert_eq!(s.load().chats.len(), 1);
+        fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    #[test]
+    fn groups_from_older_versions_are_projects_now() {
+        let s = store();
+        fs::create_dir_all(s.dir.join("chats")).unwrap();
+        fs::write(s.dir.join("groups.json"), r#"[{"id":7,"name":"Study"}]"#).unwrap();
+        let old = r#"{"id":1,"title":"A","group":7,"messages":[{"role":"user","content":"Hi"}]}"#;
+        fs::write(s.dir.join("chats/1.json"), old).unwrap();
+        let loaded = s.load();
+        assert_eq!(loaded.projects[0].name, "Study");
+        assert_eq!(loaded.chats[0].project, Some(7));
+        assert_eq!(s.messages(1).unwrap()[0].content, "Hi");
+        fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    #[test]
+    fn files_belong_to_their_chat() {
+        let s = store();
+        let contents = Contents {
+            kind: crate::files::Kind::Document,
+            data: b"The bridge is red.".to_vec(),
+            tokens: 5,
+        };
+        let file = s.add_file("bridge.pdf".into(), &contents).unwrap();
+        let copy = s.copy_file(&file).unwrap();
+        assert!(copy.file != file.file && s.read_file(&copy).unwrap() == contents.data);
+        let mut message = Message::new(Role::User, "What colour is the Bridge?".into());
+        message.attachments.push(file.clone());
+        s.save_chat(&chat(1, 1, None), &[message]).unwrap();
+        s.save_chat(&chat(2, 2, None), &[]).unwrap();
+        assert_eq!(s.search(&[1, 2, 3], "bridge COLOUR"), [1]);
+
+        s.delete_chat(1).unwrap();
+        assert!(s.read_file(&file).is_err(), "it goes with its chat");
+        assert!(s.read_file(&copy).is_ok());
+        let sneaky = Attachment {
+            file: "../settings.json".into(),
+            ..copy
+        };
+        s.save_settings(&Settings::default()).unwrap();
+        s.delete_files(&[sneaky]);
+        assert!(s.dir.join("settings.json").exists());
         fs::remove_dir_all(&s.dir).unwrap();
     }
 
@@ -405,7 +575,7 @@ mod tests {
         let loaded = s.load();
         assert_eq!(loaded.problems.len(), 2);
         assert_eq!(loaded.chats.len(), 1);
-        assert_eq!(loaded.chats[0].group, None, "its group does not exist");
+        assert_eq!(loaded.chats[0].project, None, "its project does not exist");
         s.save_settings(&Settings::default()).unwrap();
         let kept = fs::read_dir(&s.dir)
             .unwrap()

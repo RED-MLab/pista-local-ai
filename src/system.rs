@@ -141,6 +141,19 @@ impl Room {
         }
     }
 
+    /// How many tokens models should keep in mind here. More is better for documents and long
+    /// chats, but it needs memory.
+    pub fn context(self) -> u32 {
+        let vram = self.usable_vram();
+        if self.ram >= 30_000_000_000 || vram >= 15_000_000_000 {
+            16384
+        } else if self.ram >= 14_000_000_000 || vram >= 7_000_000_000 {
+            8192
+        } else {
+            4096
+        }
+    }
+
     pub fn fit(self, needed: u64) -> Fit {
         let vram = self.usable_vram();
         if needed <= vram {
@@ -721,10 +734,13 @@ mod tests {
         assert_eq!(laptop.fit(9 * GB), Fit::TooBig);
         assert!(matches!(laptop.fit(6 * GB), Fit::Tight(left) if left == 2 * GB));
 
+        assert_eq!(laptop.context(), 4096);
+
         let gaming = Room {
             ram: 16 * GB,
             vram: 8 * GB,
         };
+        assert_eq!(gaming.context(), 8192);
         assert_eq!(gaming.fit(6 * GB), Fit::Fast);
         assert_eq!(gaming.fit(12 * GB), Fit::Good, "both share the work");
         let big = Room {

@@ -57,11 +57,17 @@ async fn from_nothing_to_an_answer() {
     assert_eq!(events.last(), Some(&PullEvent::Done), "{events:?}");
     let models = client.models().await.unwrap();
     let model = models.into_iter().find(|m| m.name == MODEL).unwrap();
-    let question = ChatMessage {
-        role: "user",
-        content: "What is the capital of France? Answer with one word.".to_owned(),
-    };
-    let events: Vec<_> = client.chat(model, vec![question], true).collect().await;
+    let abilities = client.abilities(vec![MODEL.to_owned()]).await;
+    println!("{abilities:?}");
+    assert!(abilities[MODEL].thinks && !abilities[MODEL].sees);
+    let question = ChatMessage::new(
+        "user",
+        "What is the capital of France? Answer with one word.",
+    );
+    let events: Vec<_> = client
+        .chat(model, vec![question], Some(false), true)
+        .collect()
+        .await;
     let answer: String = events
         .iter()
         .filter_map(|e| match e {

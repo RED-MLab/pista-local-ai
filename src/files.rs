@@ -48,7 +48,7 @@ pub struct Attachment {
 }
 
 /// A file that was read and is ready to be saved.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Contents {
     pub kind: Kind,
     pub data: Vec<u8>,

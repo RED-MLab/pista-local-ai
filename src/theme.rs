@@ -30,7 +30,7 @@ pub const BOLD: Font = Font {
     ..UI
 };
 pub const MONO: Font = Font::with_name("JetBrains Mono");
-const ICONS: Font = Font::with_name("lucide");
+pub const ICONS: Font = Font::with_name("lucide");
 
 pub const FONT_FILES: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/Inter-Regular.ttf"),
@@ -253,6 +253,17 @@ pub fn input(_: &Theme, status: text_input::Status) -> text_input::Style {
     }
 }
 
+/// The search box in the sidebar, which stays in the background until it is used.
+pub fn search(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = input(theme, status);
+    if matches!(status, text_input::Status::Active) {
+        style.background = Color::TRANSPARENT.into();
+        style.border.color = HOVER;
+    }
+    style.placeholder = MUTED;
+    style
+}
+
 pub fn editor(_: &Theme, status: text_editor::Status) -> text_editor::Style {
     let focused = matches!(status, text_editor::Status::Focused { .. });
     text_editor::Style {
@@ -337,6 +348,26 @@ pub fn progress(_: &Theme) -> progress_bar::Style {
         bar: LIGHT.into(),
         border: no_border(3.0),
     }
+}
+
+/// A switch below the input. It has an orange outline while it is on.
+pub fn toggle(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let mut style = ghost_muted(theme, status);
+        style.border = border(if on { ORANGE } else { HOVER }, 10.0);
+        if on {
+            style.text_color = WHITE;
+        }
+        style
+    }
+}
+
+/// A box for longer text, like the instructions of a project.
+pub fn text_box(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
+    let mut style = editor(theme, status);
+    style.border.radius = 12.0.into();
+    style.placeholder = FAINT;
+    style
 }
 
 /// Text that can be clicked, underlined in orange when the mouse is over it.

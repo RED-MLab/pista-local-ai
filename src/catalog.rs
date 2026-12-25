@@ -291,6 +291,10 @@ mod tests {
             assert!(!family.about.is_empty() && !size.options.is_empty());
 
             // A wrong number in the file would give a strange number of bits per parameter.
+            // Sizes like E4B only say how big the model feels.
+            if size.size.starts_with('E') {
+                continue;
+            }
             let billions: f64 = size.size.trim_end_matches('B').parse().unwrap();
             // The part that understands pictures adds up to 1 GB.
             let extra = if size.vision { 1.0 } else { 0.0 };

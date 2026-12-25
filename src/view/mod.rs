@@ -2,6 +2,7 @@
 
 mod chat;
 mod dialog;
+mod guide;
 mod models;
 mod sidebar;
 
@@ -11,7 +12,7 @@ use crate::{
 };
 use iced::{
     Center, Element, Fill,
-    widget::{button, container, row, rule, space, text, tooltip},
+    widget::{button, center, container, row, rule, space, text, tooltip},
 };
 
 impl App {
@@ -24,7 +25,23 @@ impl App {
             row![sidebar::view(self), rule::vertical(1).style(theme::divider)].into()
         };
         let page = row![sidebar, chat::view(self)];
+        let drop = self.hovering.then(|| {
+            center(
+                container(
+                    row![
+                        Icon::Attach.size(18.0),
+                        text("Drop your files here").size(18).font(theme::BOLD)
+                    ]
+                    .spacing(12)
+                    .align_y(Center),
+                )
+                .padding([22, 34])
+                .style(theme::outlined(theme::PANEL, theme::ORANGE, 16.0)),
+            )
+            .style(theme::filled(iced::Color::BLACK.scale_alpha(0.6), 0.0))
+        });
         iced::widget::stack![page]
+            .push(drop)
             .push(self.dialog.as_ref().map(|d| dialog::view(self, d)))
             .into()
     }
@@ -67,4 +84,17 @@ fn tip<'a>(content: impl Into<Element<'a, Message>>, words: String) -> Element<'
 fn info<'a>(words: &str) -> Element<'a, Message> {
     let icon = container(Icon::Info.size(13.0).color(theme::MUTED)).padding(4);
     tip(icon, words.to_owned())
+}
+
+/// The same for buttons at the bottom of the window.
+fn tip_above<'a>(content: impl Into<Element<'a, Message>>, words: &'a str) -> Element<'a, Message> {
+    tooltip(
+        content,
+        container(text(words).size(12))
+            .padding([6, 10])
+            .style(theme::floating),
+        tooltip::Position::Top,
+    )
+    .gap(4)
+    .into()
 }

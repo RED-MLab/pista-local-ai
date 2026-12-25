@@ -1,11 +1,11 @@
 //! Dialogs that cover the page: delete and settings.
 
-use super::{icon_button, labelled};
+use super::{icon_button, info, labelled};
 use crate::{
-    app::{App, Dialog, Item, Message, Minutes, SETTINGS_NAME},
+    app::{App, Context, Dialog, Item, Message, Minutes, SETTINGS_NAME},
     ollama::{Model, bytes, short_name},
     prompt::{Mode, Tone, shorten},
-    store::{Settings, Width},
+    store::{Creativity, Settings, Width},
     theme::{self, Icon},
     widget::smooth,
 };
@@ -25,7 +25,12 @@ pub fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
         Dialog::Quit => quit(),
         Dialog::Settings { settings, new_tone } => edit_settings(settings, new_tone),
     };
-    let card = opaque(container(content).padding(24).style(theme::floating));
+    let card = opaque(
+        container(content)
+            .padding(24)
+            .max_height(660)
+            .style(theme::floating),
+    );
     opaque(
         mouse_area(
             center(card)
@@ -56,7 +61,7 @@ fn delete<'a>(app: &'a App, item: Item) -> Element<'a, Message> {
     };
     let chats = match item {
         Item::Chat(_) => 0,
-        Item::Group(id) => app.chats_in(Some(id)).count(),
+        Item::Project(id) => app.chats_in(Some(id)).count(),
     };
     let (heading, body, buttons) = match item {
         Item::Chat(_) => (
@@ -64,15 +69,16 @@ fn delete<'a>(app: &'a App, item: Item) -> Element<'a, Message> {
             format!("“{name}” will be deleted for good."),
             row![cancel, delete("Delete", true)],
         ),
-        Item::Group(_) if chats == 0 => (
-            "Delete this group?",
-            format!("“{name}” has no chats in it."),
+        Item::Project(_) if chats == 0 => (
+            "Delete this project?",
+            format!("“{name}” has no chats in it. Its instructions and documents will be deleted."),
             row![cancel, delete("Delete", false)],
         ),
-        Item::Group(_) => (
-            "Delete this group?",
+        Item::Project(_) => (
+            "Delete this project?",
             format!(
-                "“{name}” has {chats} chat{}. You can keep {} in the main list.",
+                "“{name}” has {chats} chat{}. You can keep {} in the main list. The project's \
+                 instructions and documents will be deleted.",
                 if chats == 1 { "" } else { "s" },
                 if chats == 1 { "it" } else { "them" },
             ),
@@ -229,6 +235,31 @@ fn edit_settings<'a>(settings: &'a Settings, new_tone: &'a str) -> Element<'a, M
             .spacing(6),
         ),
         field(
+            "Memory of the model",
+            "How much text it can keep in mind: your messages, its answers and documents. More \
+             needs more RAM and is slower. Automatic picks what suits this computer.",
+            dropdown(
+                Context::ALL.to_vec(),
+                Some(Context(settings.context)),
+                Message::SettingsContext,
+            )
+            .width(Fill),
+        ),
+        field(
+            "Creativity",
+            "Precise is best for facts and code. Creative is good for stories and ideas, but it \
+             makes more mistakes.",
+            row(Creativity::ALL.map(|creativity| {
+                button(text(creativity.to_string()).size(13).center())
+                    .width(Fill)
+                    .padding([8, 6])
+                    .style(theme::choice(settings.creativity == creativity))
+                    .on_press(Message::SettingsCreativity(creativity))
+                    .into()
+            }))
+            .spacing(6),
+        ),
+        field(
             "Waiting time",
             "How long to wait for Ollama before giving up. Big models load slowly.",
             dropdown(
@@ -265,7 +296,6 @@ fn edit_settings<'a>(settings: &'a Settings, new_tone: &'a str) -> Element<'a, M
         .height(Fill),
     )
     .width(480)
-    .max_height(580)
     .into()
 }
 
@@ -275,11 +305,12 @@ fn field<'a>(
     input: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     column![
-        text(label).size(14).font(theme::BOLD),
-        text(help).size(12).color(theme::MUTED),
+        row![text(label).size(14).font(theme::BOLD), info(help)]
+            .spacing(4)
+            .align_y(Center),
         input.into(),
     ]
-    .spacing(6)
+    .spacing(4)
     .into()
 }
 
