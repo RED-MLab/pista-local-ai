@@ -1,0 +1,41 @@
+# Tries the app with the real Ollama: installs it the way the app does, downloads a tiny model and
+# talks to it, on Linux and on Windows. It also compares the list of models with Ollama's library.
+# It only runs when somebody clicks "Run workflow" on the Actions page.
+name: Check with real Ollama
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check_models.py gemma4:e2b-it-q4_K_M gemma4:e4b-it-q4_K_M gemma4:12b-it-q4_K_M gemma4:31b-it-q8_0 mistral-small3.2:24b-instruct-2506-q4_K_M llama3.2-vision:11b-instruct-q4_K_M ministral-3:3b ministral-3:8b ministral-3:14b granite4:3b granite4:micro qwen2.5vl:3b moondream:1.8b smollm2:1.7b gemma3:270m gemma3n:e2b gemma3n:e4b qwen3.6:27b qwen3.6:35b glm-4.7-flash:latest nemotron-3-nano:30b devstral-small-2:24b olmo-3:7b phi4-reasoning:14b magistral:24b deepseek-ocr:3b
+
+  ollama:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - run: cargo test --locked --test real --no-run
+      - name: Install Ollama and talk to a model
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo -E env "PATH=$PATH" cargo test --locked --test real -- --ignored --nocapture
+          else
+            cargo test --locked --test real -- --ignored --nocapture
+          fi

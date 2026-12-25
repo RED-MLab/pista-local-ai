@@ -110,7 +110,7 @@ fn command() -> Command {
         ]);
     } else {
         // Shows the system's own window for the password. The app never sees it.
-        command = Command::new("pkexec");
+        command = Command::new(if system::is_admin() { "env" } else { "pkexec" });
         command.args(["/bin/sh", "-c", LINUX]);
     }
     command

@@ -242,8 +242,8 @@ pub fn open_link(url: &str) -> io::Result<()> {
 }
 
 pub use os::{
-    Leash, ask_to_stop, create_private_dir, data_dir, hide_window, is_program, local_hour, prepare,
-    ram,
+    Leash, ask_to_stop, create_private_dir, data_dir, hide_window, is_admin, is_program,
+    local_hour, prepare, ram,
 };
 
 #[cfg(unix)]
@@ -407,6 +407,11 @@ mod os {
             // SAFETY: the process was not waited for yet, so the id still belongs to it.
             unsafe { libc::kill(pid, libc::SIGTERM) == 0 }
         })
+    }
+
+    pub fn is_admin() -> bool {
+        // SAFETY: this only returns a number and can't fail.
+        unsafe { libc::geteuid() == 0 }
     }
 
     pub fn is_program(file: &Path) -> bool {
@@ -655,6 +660,11 @@ mod os {
     /// Windows can't ask a program without a window to stop. It is ended instead, which is safe,
     /// because Ollama writes its files completely before it uses them.
     pub fn ask_to_stop(_: &Child) -> bool {
+        false
+    }
+
+    /// Nothing here needs it on Windows.
+    pub fn is_admin() -> bool {
         false
     }
 

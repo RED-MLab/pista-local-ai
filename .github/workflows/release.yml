@@ -1,5 +1,5 @@
-# Pushing a tag such as v1.0.0 builds the app and puts it on the Releases page.
-# "Run workflow" on the Actions page builds the same download without publishing it.
+# Pushing a tag such as v1.0.0 builds the app for Linux and Windows and puts it on the Releases
+# page. "Run workflow" on the Actions page builds the same downloads without publishing them.
 name: Release
 
 on:
@@ -10,8 +10,11 @@ on:
 permissions:
   contents: read
 
+env:
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
 jobs:
-  build:
+  linux:
     runs-on: ubuntu-latest
     # An older system, so that the app also starts on Linux versions from 2022 and later.
     container: ubuntu:22.04
@@ -34,33 +37,68 @@ jobs:
         run: cargo test --locked
 
       - name: Build the download
-        env:
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: scripts/package.sh "$TAG"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: release
+          name: linux
           path: dist/
           if-no-files-found: error
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build the downloads
+        run: scripts/package.ps1 -Tag "$env:TAG"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/
+          if-no-files-found: error
+
+      - name: Install it, open it and remove it
+        run: scripts/try_windows.ps1
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-picture
+          path: windows.png
+          if-no-files-found: warn
+
   publish:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: release
+          pattern: "{linux,windows}"
+          merge-multiple: true
           path: dist
 
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" dist/*.tar.gz dist/*.sha256 \
+          gh release create "$TAG" dist/*.tar.gz dist/*.exe dist/*.zip dist/*.sha256 \
             --verify-tag --title "Pista Local AI $TAG" --notes-file dist/notes.md
