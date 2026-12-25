@@ -25,16 +25,16 @@ New to local AI? The app installs Ollama for you, looks at your computer, recomm
 
 ## Screenshots
 
-<!-- Save the pictures in docs/, then replace each line in italics with the line below it. -->
+![The start page with the sidebar, a greeting and ideas to begin with](docs/start.png)
 
-*Picture to come: a chat with a code block*
+![The Models page with this computer's hardware and recommended models](docs/models.png)
+
+![A project with its instructions, documents and chats](docs/project.png)
+
+![The guide for people who are new to local AI](docs/guide.png)
+
+<!-- Save a picture of a chat as docs/chat.png, then remove the marks around the next line. -->
 <!-- ![A chat in Code mode with a code block](docs/chat.png) -->
-
-*Picture to come: the start page*
-<!-- ![The start page with the sidebar and a greeting](docs/start.png) -->
-
-*Picture to come: the Models screen*
-<!-- ![The Models screen with recommended models](docs/models.png) -->
 
 ## Requirements
 
