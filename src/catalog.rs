@@ -221,7 +221,10 @@ pub struct Pick {
 
 /// What to install first from a shelf: the best model that runs well here, and a quicker one.
 pub fn picks(shelf: Shelf, room: Room, context: u32) -> Vec<Pick> {
-    let on_shelf: Vec<_> = choices().filter(|(f, ..)| f.category == shelf).collect();
+    // Models from the other shelves that understand pictures are good for that too.
+    let on_shelf: Vec<_> = choices()
+        .filter(|(f, size, _)| f.category == shelf || (shelf == Shelf::Vision && size.vision))
+        .collect();
     let fine = |limit: u64| {
         on_shelf
             .iter()

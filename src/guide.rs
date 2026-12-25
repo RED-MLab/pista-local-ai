@@ -46,6 +46,8 @@ fn parts() -> impl Iterator<Item = (&'static str, &'static str)> {
         .trim_start_matches("# ")
         .split("\n# ")
         .filter_map(|part| part.split_once('\n'))
+        // Windows may add another character to the end of each line.
+        .map(|(title, text)| (title.trim_end(), text))
 }
 
 #[cfg(test)]
