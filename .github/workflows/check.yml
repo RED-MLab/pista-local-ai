@@ -30,12 +30,12 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal && rustup default stable
         shell: bash
-      - run: cargo test --locked --test real --no-run
       - name: Install Ollama and talk to a model
         shell: bash
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo -E env "PATH=$PATH" cargo test --locked --test real -- --ignored --nocapture
-          else
-            cargo test --locked --test real -- --ignored --nocapture
-          fi
+        env:
+          # The installer for Linux needs an administrator, and nobody can type a password here.
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
+        # Libraries are built without optimizations, which is much quicker.
+        run: >
+          cargo --config 'profile.dev.package."*".opt-level=0'
+          test --locked --test real -- --ignored --nocapture

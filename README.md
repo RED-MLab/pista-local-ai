@@ -1,22 +1,27 @@
 # Pista Local AI
 
-A light, native Linux chat app for local Ollama models.
+A light, native chat app for local AI models, on Windows and Linux.
 
 Made by RED-MLab
 
-Pista Local AI is a desktop app for chatting with AI models that run on your own computer through [Ollama](https://ollama.com). Your chats stay on your computer. The app only talks to Ollama, and the internet is only needed to download models.
+Pista Local AI is a desktop app for chatting with AI models that run on your own computer through [Ollama](https://ollama.com). Your chats, documents and pictures stay on your computer. The app only talks to Ollama, and the internet is only needed to install Ollama and to download models.
+
+New to local AI? The app installs Ollama for you, looks at your computer, recommends a model, and has a guide that explains everything in simple words.
 
 ## Features
 
-- **Chat with streaming:** replies appear word by word, with a Stop button. Lists, tables and code blocks are formatted, and code has a copy button.
-- **Model dropdown:** switch models below the input. The old model leaves the RAM before the new one is loaded.
-- **Modes:** *Normal* for everyday questions, *Code* for working code with short explanations, and *Education* for step-by-step teaching.
-- **Tone:** pick one, such as friendly, formal or concise, or write your own. A chat keeps its tone from start to end.
-- **Groups:** keep related chats together, and rename, move or delete them.
-- **Models screen:** see which popular models fit in your computer's RAM, choose a size and a quantization, and install or delete models.
-- **Starts Ollama for you:** if Ollama isn't running, the app starts it, and stops it again when you close the app.
-- **Your layout:** hide the sidebar, and make the chat narrow, medium, wide or full width.
-- **Light:** the app itself uses about 20 MB of RAM when idle, so the rest is free for the model.
+- **Easy start:** if Ollama is missing, one click installs it. If it isn't running, the app starts it, and stops it again when you close the app.
+- **Models for your computer:** the app finds your RAM, graphics card, processor and disk, or lets you type them in. It recommends models and labels each one: *Fast*, *Runs well*, *Slow*, *Tight* or *Too big*.
+- **More than 120 downloads:** from tiny models for 4 GB laptops to 120B models for workstations, for chat, code, education and pictures. You can also install any other model from Ollama's library or Hugging Face by its name.
+- **Documents:** add PDF, Word, LibreOffice, PowerPoint, text and code files. They work with every model. For long documents, the app picks the parts that fit your question.
+- **Pictures:** ask about photos and screenshots with models that can see. If yours can't, the app tells you which one can.
+- **Projects:** keep chats about one topic together, with instructions and documents that all of them know.
+- **Modes and tones:** *Normal*, *Code* and *Education*, and a tone that you pick or write yourself.
+- **Thinking:** let models that can reason think before they answer, and read their thoughts.
+- **Better answers:** change a message, get another answer, set the creativity and how much the model keeps in mind.
+- **Order in your chats:** search all messages, pin chats, copy them, or save them as Markdown files.
+- **Help everywhere:** a guide (F1), small info boxes, and examples to start with.
+- **Light:** native code without a browser inside. It uses little memory, so the rest is free for the model.
 
 ## Screenshots
 
@@ -33,21 +38,23 @@ Pista Local AI is a desktop app for chatting with AI models that run on your own
 
 ## Requirements
 
-- **Linux** on a 64-bit Intel or AMD computer. The ready-made download needs a system from 2022 or later, such as Ubuntu 22.04.
-- **Ollama.** Install it with:
-
-  ```bash
-  curl -fsSL https://ollama.com/install.sh | sh
-  ```
-
-- **RAM for the model.** Small models work with 8 GB. The Models screen shows what fits.
-- **Rust 1.88 or newer**, only if you build the app from source.
-
-On an X11 desktop, the app also needs `libxkbcommon-x11`. Most desktops already have it. On Ubuntu or Debian you can install it with `sudo apt install libxkbcommon-x11-0`.
+- **Windows 10 (22H2) or 11**, or **Linux** from 2022 or later, such as Ubuntu 22.04. Both on a 64-bit Intel or AMD computer.
+- **[Ollama](https://ollama.com).** The app can install it for you.
+- **RAM for the model.** Small models work with 4 to 8 GB. A graphics card is not needed, but makes answers faster.
 
 ## Install
 
-### From a download
+### Windows
+
+1. Open the [latest release](https://github.com/RED-MLab/pista-local-ai/releases/latest) and download the file that ends in `windows-x86_64-setup.exe`.
+2. Open it and follow the steps. It installs only for you and needs no administrator.
+3. Open **Pista Local AI** from the Start menu.
+
+Windows may show a blue window that says *Windows protected your PC*, because the app is new and not signed with a paid certificate. Click **More info**, then **Run anyway**. Next to each download is a `.sha256` file, with which you can check that it is complete and unchanged.
+
+If you don't want to install anything, download the file that ends in `portable.zip`, unpack it and open `pista-local-ai.exe`.
+
+### Linux
 
 You don't need Rust for this.
 
@@ -66,11 +73,11 @@ You don't need Rust for this.
 
 4. Open **Show Apps** and search for **Pista Local AI**. If it isn't there yet, log out and in again.
 
-You can delete the download afterwards. To update later, do the same with the new version.
+You can delete the download afterwards. To update later, do the same with the new version, on Windows too.
 
 ### From source
 
-You need [Rust](https://rustup.rs), Git and a C compiler. On Ubuntu or Debian:
+You need [Rust](https://rustup.rs) 1.88 or newer, Git and a C compiler. On Windows, the Rust installer offers the compiler, and `cargo run --release` starts the app. On Ubuntu or Debian:
 
 ```bash
 sudo apt install build-essential git
@@ -92,9 +99,10 @@ The first build takes a few minutes. To update later, run `git pull` and then `.
 
 To try the app without installing it, use `cargo run --release`.
 
-### What the install script does
+### What the Linux install script does
 
-It copies these files into your home folder and never needs `sudo`:
+It copies these files into your home folder, which needs no `sudo`. Only if your desktop lacks one of a few small libraries, such as `libxkbcommon-x11`, it asks before it installs them.
+
 
 | File | Where it goes |
 |---|---|
@@ -104,46 +112,69 @@ It copies these files into your home folder and never needs `sudo`:
 
 ## Uninstall
 
-Run this in the folder of the download or the source code:
+**Windows:** open *Settings*, *Apps*, and uninstall Pista Local AI there.
+
+**Linux:** run this in the folder of the download or the source code:
 
 ```bash
 ./uninstall.sh
 ```
 
-It removes the app, its entry and its icons. Your chats, Ollama and your models are kept, and the script shows the command to delete the chats too.
+Both remove the app and its icons. Your chats, Ollama and your models are kept. To delete the chats too, delete the folder from [Your data](#your-data).
 
 ## Usage
 
-**Get a model.** Open **Models** in the sidebar, pick Chat, Code or Education, and click a version to install it. *Recommended* models leave at least 3 GB of RAM for other apps. `q4_K_M` is the best choice for most laptops. `q5_K_M` and `q8_0` are a little more exact, but bigger and slower.
+The guide in the app (F1) explains everything step by step. In short:
 
-**Chat.** Write a message and press Enter. The model, mode and tone are below the input. When you pick a mode, the app suggests installed models that suit it.
+**Get a model.** Open **Models** in the sidebar. The two recommendations at the top suit your computer. Click a model in the list to see all its versions. `q4_K_M` is the best choice for most people. `q8_0` is a little more exact, but about twice as big.
 
-**Settings.** Click the gear next to your name to set your name, tone, default mode, chat width and waiting time.
+**Chat.** Write a message and press Enter. The model, mode and tone are below the input. The paper clip adds documents and pictures.
+
+**Projects.** Click the folder with the plus to make one. Its page has room for instructions and documents, and every chat in the project uses them.
+
+**Settings.** Click the gear next to your name.
 
 | Key | What it does |
 |---|---|
 | Enter | Send the message |
 | Shift + Enter | New line |
 | Ctrl + N | New chat |
+| Ctrl + K | Search chats |
+| Ctrl + O | Add files |
 | Ctrl + B | Hide or show the sidebar |
-| Escape | Close a menu or dialog |
+| Ctrl + , | Settings |
+| F1 | Guide |
+| Escape | Close or cancel |
 
-**Your data** is stored as JSON files in `~/.local/share/pista-local-ai/`. Copy this folder to back up your chats. If you used the app when it was called Local Chat, your chats and settings move over on the first start.
+### Your data
 
-**Good to know**
+Chats and settings are JSON files in this folder. Copy it to make a backup.
 
-- The model remembers about 4,000 tokens of a chat (roughly 3,000 words), which keeps RAM use low. In longer chats it forgets the oldest messages, but you can still read them.
-- The RAM numbers on the Models screen are estimates.
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\pista-local-ai` |
+| Linux | `~/.local/share/pista-local-ai` |
+
+If you used the app when it was called Local Chat, your chats and settings move over on the first start.
+
+### Good to know
+
+- A model keeps only a part of a long chat in mind, and forgets the oldest messages first. You can change how much in the settings. More needs more RAM.
+- The memory numbers on the Models page are estimates, and the recommendations are our own opinion, based on the size and age of the models.
+- Scanned PDFs have no text. Add a picture of the page instead. For Excel tables, save them as CSV.
+- Dropping files on the window works on Windows and on Linux with X11. On Wayland, use the paper clip.
 - Text in messages can't be selected with the mouse yet. Use the copy buttons.
-- If models that you installed earlier don't show up, they may belong to Ollama's system service. Close the app, run `sudo systemctl enable --now ollama`, and open the app again.
+- On Linux, models that you installed earlier may belong to Ollama's system service. If they don't show up, close the app, run `sudo systemctl enable --now ollama`, and open the app again.
 
 ## Roadmap
 
-- **Version 2:** Windows support.
+- Selecting text in messages with the mouse.
+- Excel files and scanned documents.
+- macOS.
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. For a bug, please [open an issue](https://github.com/RED-MLab/pista-local-ai/issues) with your Linux version, your Ollama version and what you did.
+Bug reports, ideas and pull requests are welcome. For a bug, please [open an issue](https://github.com/RED-MLab/pista-local-ai/issues) with your system, your Ollama version and what you did.
 
 Before you send a pull request, please run:
 
@@ -159,7 +190,7 @@ cargo clippy --all-targets
 cargo test
 ```
 
-The code is in `src/`, and each file starts with a line that says what it does. To add a model to the Models screen, edit [`assets/models.json`](assets/models.json). `download_gb` is the size from the model's page on ollama.com.
+The code is in `src/`, and each file starts with a line that says what it does. To add a model to the Models screen, edit [`assets/models.json`](assets/models.json). Then run `scripts/check_models.py`, which compares every name and size with Ollama's library.
 
 ## License
 

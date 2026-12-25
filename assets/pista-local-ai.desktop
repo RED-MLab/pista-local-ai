@@ -7,6 +7,6 @@ Exec=pista-local-ai
 Icon=pista-local-ai
 Terminal=false
 Categories=Utility;
-Keywords=AI;chat;ollama;llm;assistant;
+Keywords=AI;chat;ollama;llm;assistant;local;documents;
 StartupNotify=true
 StartupWMClass=pista-local-ai

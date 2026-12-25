@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fmt, fs, io,
     path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -438,17 +439,13 @@ pub fn now() -> u64 {
 
 /// A new id, based on the time so that ids are unique across restarts.
 pub fn new_id() -> Id {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static LAST: AtomicU64 = AtomicU64::new(0);
+    static LAST: Mutex<Id> = Mutex::new(0);
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64);
-    let last = LAST
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
-            Some(millis.max(last + 1))
-        })
-        .unwrap_or_default();
-    millis.max(last + 1)
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    *last = millis.max(*last + 1);
+    *last
 }
 
 #[cfg(test)]

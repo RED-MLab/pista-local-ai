@@ -6,7 +6,7 @@ use crate::{
     catalog::{self, Shelf},
     chat::{INPUT, Job, MESSAGES, Models, Notice, Phase, Retry},
     files::{Attachment, Kind},
-    ollama::{Model, Problem, bytes, short_name},
+    ollama::{Failure, Model, Problem, bytes, short_name},
     prompt::{Mode, Tone, shorten},
     setup::{self, Setup},
     store::{self, Id, Role},
@@ -35,6 +35,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
     // and keeps its focus.
     let notice = match (&app.setup, &app.notice) {
         (Some(setup), _) => centered(app, setup_card(setup)),
+        // The first steps on the empty page say the same.
+        (None, Some(notice))
+            if app.page == Page::New && notice.failure == Failure::not_installed() =>
+        {
+            space().into()
+        }
         (None, Some(notice)) => centered(app, notice_card(notice, app.copied.as_deref())),
         (None, None) => space().into(),
     };
