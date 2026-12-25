@@ -399,3 +399,21 @@ pub fn scrollbar(theme: &Theme, status: scrollable::Status) -> scrollable::Style
         ..scrollable::default(theme, status)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fonts for web pages (WOFF2) are skipped without an error, and other fonts of the computer
+    /// are used instead.
+    #[test]
+    fn fonts_have_a_format_that_can_be_read() {
+        for font in FONT_FILES {
+            assert!(
+                font.starts_with(&[0, 1, 0, 0]),
+                "{:?}",
+                String::from_utf8_lossy(&font[..4])
+            );
+        }
+    }
+}
