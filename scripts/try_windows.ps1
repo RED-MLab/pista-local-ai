@@ -21,20 +21,23 @@ $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
 [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
 $picture.Save("$PWD\windows.png")
-# The background, the sidebar and the orange lines must be there, otherwise the window is empty.
-$wanted = @{ "12,12,13" = "background"; "20,20,22" = "sidebar"; "240,140,58" = "orange lines" }
-$seen = @{}
+# The background, the sidebar, orange lines and text must be there, otherwise the window is empty.
+# Thin lines blend with the background, so every point that looks orange counts.
+$seen = [ordered]@{ "background" = 0; "sidebar" = 0; "orange lines" = 0; "text" = 0 }
 for ($y = 0; $y -lt $screen.Height; $y += 1) {
     for ($x = 0; $x -lt $screen.Width; $x += 3) {
         $c = $picture.GetPixel($x, $y)
-        $seen["$($c.R),$($c.G),$($c.B)"] += 1
+        $r = [int]$c.R; $g = [int]$c.G; $b = [int]$c.B
+        if ($r -eq 12 -and $g -eq 12 -and $b -eq 13) { $seen["background"] += 1 }
+        elseif ($r -eq 20 -and $g -eq 20 -and $b -eq 22) { $seen["sidebar"] += 1 }
+        elseif ($r -gt $b + 60 -and $r -gt $g + 30 -and $g -gt $b) { $seen["orange lines"] += 1 }
+        elseif ($r -eq 242 -and $g -eq 242 -and $b -eq 242) { $seen["text"] += 1 }
     }
 }
-foreach ($color in $wanted.Keys) {
-    "$($wanted[$color]): $([int]$seen[$color]) points"
-    if ([int]$seen[$color] -lt 50) { throw "The window doesn't show the $($wanted[$color])." }
+foreach ($part in $seen.Keys) { "${part}: $($seen[$part]) points" }
+foreach ($part in $seen.Keys) {
+    if ($seen[$part] -lt 100) { throw "The window doesn't show the $part." }
 }
-"Different colors: $($seen.Count)"
 $app.CloseMainWindow() | Out-Null
 if (-not $app.WaitForExit(15000)) { throw "The app did not close." }
 if (-not (Test-Path "$env:LOCALAPPDATA\pista-local-ai")) { "It saved nothing yet, which is fine." }
