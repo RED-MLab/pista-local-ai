@@ -1,8 +1,22 @@
+<div align="center">
+
+<img src="assets/icons/pista-local-ai-256.png" alt="The logo: a smiling pistachio in its shell" width="128">
+
 # Pista Local AI
 
-A light, native chat app for local AI models, on Windows and Linux.
+**A light, native chat app for local AI models, on Windows and Linux.**
+
+[![Release](https://img.shields.io/github/v/release/RED-MLab/pista-local-ai?color=f08c3a)](https://github.com/RED-MLab/pista-local-ai/releases/latest)
+[![Tests](https://github.com/RED-MLab/pista-local-ai/actions/workflows/test.yml/badge.svg)](https://github.com/RED-MLab/pista-local-ai/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-9dc24f)](LICENSE)
+
+[Download](https://github.com/RED-MLab/pista-local-ai/releases/latest) · [Install](#install) · [Usage](#usage) · [Report a problem](https://github.com/RED-MLab/pista-local-ai/issues/new/choose)
 
 Made by RED-MLab
+
+![A tour of the app: it checks the computer, downloads a model, and answers questions about a document and a picture](docs/demo.gif)
+
+</div>
 
 Pista Local AI is a desktop app for chatting with AI models that run on your own computer through [Ollama](https://ollama.com). Your chats, documents and pictures stay on your computer. The app only talks to Ollama, and the internet is only needed to install Ollama and to download models.
 
@@ -25,16 +39,13 @@ New to local AI? The app installs Ollama for you, looks at your computer, recomm
 
 ## Screenshots
 
-![The start page with the sidebar, a greeting and ideas to begin with](docs/start.png)
+These pictures and the tour above show example chats. Real answers depend on your model.
 
-![The Models page with this computer's hardware and recommended models](docs/models.png)
-
-![A project with its instructions, documents and chats](docs/project.png)
-
-![The guide for people who are new to local AI](docs/guide.png)
-
-<!-- Save a picture of a chat as docs/chat.png, then remove the marks around the next line. -->
-<!-- ![A chat in Code mode with a code block](docs/chat.png) -->
+| | |
+|---|---|
+| ![A question about a picture of food](docs/chat.png) | ![A question about a PDF](docs/document.png) |
+| ![The Models page with this computer's hardware and recommended models](docs/models.png) | ![A project with its instructions, documents and chats](docs/project.png) |
+| ![The start page with ideas to begin with](docs/start.png) | ![The guide for people who are new to local AI](docs/guide.png) |
 
 ## Requirements
 
@@ -174,23 +185,7 @@ If you used the app when it was called Local Chat, your chats and settings move 
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. For a bug, please [open an issue](https://github.com/RED-MLab/pista-local-ai/issues) with your system, your Ollama version and what you did.
-
-Before you send a pull request, please run:
-
-```bash
-cargo fmt
-```
-
-```bash
-cargo clippy --all-targets
-```
-
-```bash
-cargo test
-```
-
-The code is in `src/`, and each file starts with a line that says what it does. To add a model to the Models screen, edit [`assets/models.json`](assets/models.json). Then run `scripts/check_models.py`, which compares every name and size with Ollama's library.
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to start. If you found a security problem, please read [SECURITY.md](SECURITY.md) first.
 
 ## License
 

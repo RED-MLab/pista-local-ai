@@ -2,7 +2,7 @@
 
 What changed in each version of Pista Local AI. Versions follow [semantic versioning](https://semver.org).
 
-## v1.0.0
+## v0.19.47
 
 The first public release, for Windows and Linux. Before this, the app was called Local Chat. Chats and settings from it move over on the first start.
 
