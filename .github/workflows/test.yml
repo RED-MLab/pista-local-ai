@@ -1,4 +1,4 @@
-# Checks every change on Linux and Windows.
+# Checks every change on Linux, Windows and macOS, on Macs with an Apple chip and with Intel.
 name: Tests
 
 on:
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [ubuntu-latest, windows-latest]
+        system: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.system }}
     defaults:
       run:

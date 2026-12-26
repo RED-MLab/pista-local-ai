@@ -2,6 +2,16 @@
 # Removes what install.sh added. Your chats and your models are kept.
 set -euo pipefail
 
+if [ "$(uname)" = Darwin ]; then
+    rm -rf "/Applications/Pista Local AI.app" "$HOME/Applications/Pista Local AI.app"
+    echo "Pista Local AI was removed. Ollama and your models were not changed."
+    if [ -d "$HOME/Library/Application Support/pista-local-ai" ]; then
+        echo "Your chats are still there. To delete them too:"
+        echo "  rm -r ~/Library/Application\\ Support/pista-local-ai"
+    fi
+    exit 0
+fi
+
 data="$HOME/.local/share"
 apps="$data/applications"
 icons="$data/icons/hicolor"

@@ -2,6 +2,10 @@
 
 What changed in each version of Pista Local AI. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- Runs on macOS 14 and newer, on Macs with an Apple chip and with Intel. It finds the memory and the chip, installs Ollama without a password, and uses Cmd for the shortcuts.
+
 ## v0.19.47
 
 The first public release, for Windows and Linux. Before this, the app was called Local Chat. Chats and settings from it move over on the first start.

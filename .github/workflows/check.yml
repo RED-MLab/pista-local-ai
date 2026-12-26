@@ -1,5 +1,5 @@
 # Tries the app with the real Ollama: installs it the way the app does, downloads a tiny model and
-# talks to it, on Linux and on Windows. It also compares the list of models with Ollama's library.
+# talks to it, on Linux, Windows and macOS. It also compares the list of models with Ollama's library.
 # It only runs when somebody clicks "Run workflow" on the Actions page.
 name: Check with real Ollama
 
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [ubuntu-latest, windows-latest]
+        system: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.system }}
     steps:
       - uses: actions/checkout@v7
