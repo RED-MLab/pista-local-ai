@@ -2,6 +2,7 @@
 
 use crate::{
     app::{App, Message, Page},
+    buddy::mood::{self, Mood},
     catalog::{self, Shelf},
     files::{self, Attachment, Contents, Kind, Reading},
     ollama::{ChatMessage, Event, Failure, Model, Problem},
@@ -117,8 +118,30 @@ pub struct Job {
     pub started: Instant,
     /// How much of long documents was sent.
     pub read: Option<String>,
+    /// What the pista above the input does, and since when.
+    pub mood: Mood,
+    pub mood_since: Instant,
     /// Stops the work when it is dropped.
     _handle: Handle,
+}
+
+impl Job {
+    /// Changes what the pista does. Thoughts jump around, so each mood stays for a moment.
+    fn feel(&mut self, mood: Mood) {
+        let thinks = self.phase == Phase::Thinking && self.mood.is_thinking();
+        if mood == self.mood || (thinks && self.mood_since.elapsed().as_secs_f32() < 2.2) {
+            return;
+        }
+        self.mood = mood;
+        self.mood_since = Instant::now();
+    }
+}
+
+/// Looks at a picture or reads, depending on what was sent.
+fn reading_mood(conversation: &Conversation) -> Mood {
+    let question = conversation.messages.iter().rfind(|m| m.role == Role::User);
+    let sees = question.is_some_and(|m| m.attachments.iter().any(|a| a.kind == Kind::Picture));
+    if sees { Mood::Looking } else { Mood::Reading }
 }
 
 /// What the button on a notice does.
@@ -345,6 +368,8 @@ impl App {
             phase: Phase::Loading,
             started: Instant::now(),
             read: None,
+            mood: Mood::Loading,
+            mood_since: Instant::now(),
             _handle: handle.abort_on_drop(),
         });
         task
@@ -601,6 +626,7 @@ impl App {
         let (task, handle) =
             Task::run(reply, move |event| Message::Reply { job: number, event }).abortable();
         self.used_model = Some(model.name.clone());
+        let reading = self.open_chats.get(&id).map_or(Mood::Reading, reading_mood);
         self.job = Some(Job {
             number,
             chat: Some(id),
@@ -608,6 +634,8 @@ impl App {
             phase: Phase::Reading,
             started: Instant::now(),
             read,
+            mood: reading,
+            mood_since: Instant::now(),
             _handle: handle.abort_on_drop(),
         });
         task
@@ -621,6 +649,7 @@ impl App {
         let project = chat.project.and_then(|p| self.project(p));
         let mut system = system_prompt(
             &self.settings.name,
+            &self.settings.about,
             chat.mode,
             &chat.tone,
             project.map(|p| p.instructions.as_str()),
@@ -695,10 +724,15 @@ impl App {
             return;
         };
         let Some(id) = job.chat else { return };
+        let reading = self.open_chats.get(&id).map_or(Mood::Reading, reading_mood);
         match event {
-            Event::Loading => job.phase = Phase::Loading,
+            Event::Loading => {
+                job.phase = Phase::Loading;
+                job.feel(Mood::Loading);
+            }
             Event::Loaded => {
                 job.phase = Phase::Reading;
+                job.feel(reading);
                 job.started = Instant::now();
             }
             Event::Thinking(text) => {
@@ -708,12 +742,19 @@ impl App {
                 }
                 if let Some(conversation) = self.open_chats.get_mut(&id) {
                     conversation.append_thought(&text, &job.model.name);
+                    let thoughts = conversation.last_reply().and_then(|r| r.thinking.as_ref());
+                    job.feel(mood::from_thoughts(thoughts.map_or("", |t| t)));
                 }
             }
             Event::Text(text) => {
                 job.phase = Phase::Writing;
                 if let Some(conversation) = self.open_chats.get_mut(&id) {
                     conversation.append(&text, &job.model.name);
+                    // Inside of a code block it writes code.
+                    let code = conversation
+                        .last_reply()
+                        .is_some_and(|r| r.content.matches("```").count() % 2 == 1);
+                    job.feel(if code { Mood::Coding } else { Mood::Writing });
                 }
             }
             Event::Done {
@@ -723,6 +764,7 @@ impl App {
                 let empty = job.phase != Phase::Writing;
                 let note = cut_off.then_some("Cut off, because the model's memory is full");
                 self.finish(note, tokens_per_second);
+                self.cheer = Some((id, if empty { Mood::Puzzled } else { Mood::Done }));
                 if empty {
                     self.notice = Some(Notice {
                         failure: Failure::other(
@@ -735,6 +777,7 @@ impl App {
             }
             Event::Failed(failure) => {
                 self.finish(Some("Not finished"), None);
+                self.cheer = Some((id, Mood::Oops));
                 self.fail(failure, Retry::Reply(id));
             }
         }

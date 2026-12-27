@@ -7,6 +7,7 @@ pub mod chat;
 pub mod downloads;
 pub mod files;
 pub mod guide;
+pub mod look;
 pub mod ollama;
 pub mod prompt;
 pub mod server;

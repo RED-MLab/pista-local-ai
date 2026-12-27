@@ -109,12 +109,25 @@ pub fn shorten(text: &str, max: usize) -> String {
 }
 
 /// The system prompt for a chat.
-pub fn system_prompt(name: &str, mode: Mode, tone: &Tone, project: Option<&str>) -> String {
+pub fn system_prompt(
+    name: &str,
+    about: &str,
+    mode: Mode,
+    tone: &Tone,
+    project: Option<&str>,
+) -> String {
     let mut parts = vec![mode.prompt().to_owned()];
     let name = name.trim();
     if !name.is_empty() {
         parts.push(format!(
             "The user's name is {name}. Call them {name} when it feels natural."
+        ));
+    }
+    let about = about.trim();
+    if !about.is_empty() {
+        parts.push(format!(
+            "What the user wants you to know about them. Keep it in mind, but only mention it when \
+             it matters:\n{about}"
         ));
     }
     let tone = tone.prompt();
@@ -138,19 +151,21 @@ mod tests {
     fn prompt_has_mode_name_and_tone() {
         let p = system_prompt(
             " Sara ",
+            "I study biology.\n",
             Mode::Education,
             &Tone("Formal".into()),
             Some("Be brief.\n"),
         );
         assert!(p.contains("patient tutor"));
         assert!(p.contains("Call them Sara"));
+        assert!(p.contains("it matters:\nI study biology."));
         assert!(p.contains("formal, polite"));
         assert!(p.contains("for it:\nBe brief."));
     }
 
     #[test]
     fn prompt_without_name_or_tone() {
-        let p = system_prompt("  ", Mode::Code, &Tone::default(), Some(" "));
+        let p = system_prompt("  ", " ", Mode::Code, &Tone::default(), Some(" "));
         assert!(p.contains("programming assistant"));
         assert!(!p.contains("name is") && !p.contains("project"));
         assert!(!p.to_lowercase().contains("tone"));
@@ -160,7 +175,7 @@ mod tests {
     fn custom_tone_uses_the_users_words() {
         let tone = Tone("like a pirate".into());
         assert!(!tone.is_built_in());
-        assert!(system_prompt("", Mode::Normal, &tone, None).contains("like a pirate"));
+        assert!(system_prompt("", "", Mode::Normal, &tone, None).contains("like a pirate"));
     }
 
     #[test]

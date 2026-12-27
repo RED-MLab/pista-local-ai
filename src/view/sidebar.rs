@@ -1,8 +1,9 @@
 //! The left side: new chat, projects, chats and the profile.
 
-use super::{icon_button, info, labelled};
+use super::{icon_button, info, labelled, pista::hint, project_symbol};
 use crate::{
     app::{App, Item, Message, Page, RENAME, SEARCH},
+    buddy::helper::Hint,
     catalog::Shelf,
     prompt::shorten,
     store::{Chat, Project},
@@ -13,8 +14,8 @@ use crate::{
 use iced::{
     Center, Element, Fill, Right,
     widget::{
-        Column, button, column, container, hover, image, row, scrollable, space, stack, text,
-        text_input, tooltip,
+        Column, button, column, container, hover, image, mouse_area, row, scrollable, space, stack,
+        text, text_input, tooltip,
     },
 };
 use std::sync::LazyLock;
@@ -34,7 +35,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         image(LOGO.clone()).width(24).height(24),
         text("Pista Local AI").size(15).font(theme::BOLD),
         space().width(Fill),
-        toggle(),
+        toggle(app),
     ]
     .spacing(9)
     .align_y(Center);
@@ -54,13 +55,17 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let new_chat = container(
         column![
             container(top).padding(iced::padding::left(10)),
-            labelled(Icon::Plus, "New chat")
-                .width(Fill)
-                .padding([10, 14])
-                .style(theme::outline)
-                .on_press(Message::NewChat),
-            models_row(app),
-            search,
+            hint(
+                app,
+                labelled(Icon::Plus, "New chat")
+                    .width(Fill)
+                    .padding([10, 14])
+                    .style(theme::outline)
+                    .on_press(Message::NewChat),
+                Hint::new("new_chat")
+            ),
+            hint(app, models_row(app), Hint::new("models")),
+            hint(app, search, Hint::new("search")),
         ]
         .spacing(6),
     )
@@ -87,14 +92,14 @@ pub fn view(app: &App) -> Element<'_, Message> {
     container(column![new_chat, list, profile(app)])
         .width(WIDTH)
         .height(Fill)
-        .style(theme::filled(theme::SIDEBAR, 0.0))
+        .style(theme::filled(theme::sidebar(), 0.0))
         .into()
 }
 
 /// The projects, then the pinned chats and the others.
 fn everything(app: &App) -> Column<'_, Message> {
     let title = row![
-        heading("Projects"),
+        hint(app, heading("Projects"), Hint::new("projects")),
         info(
             "A project keeps chats about one topic together. It can have its own instructions \
              and documents that all its chats know."
@@ -112,7 +117,7 @@ fn everything(app: &App) -> Column<'_, Message> {
         if project.expanded {
             let mut chats = app.chats_in(Some(project.id)).peekable();
             if chats.peek().is_none() {
-                list = list.push(hint("No chats yet", 40));
+                list = list.push(note("No chats yet", 40));
             }
             for chat in chats {
                 list = list.push(chat_row(app, chat, 24));
@@ -120,7 +125,7 @@ fn everything(app: &App) -> Column<'_, Message> {
         }
     }
     if app.projects.is_empty() {
-        list = list.push(hint(
+        list = list.push(note(
             "Make a project for your studies, work or a hobby.",
             10,
         ));
@@ -136,7 +141,7 @@ fn everything(app: &App) -> Column<'_, Message> {
     list = list.push(space().height(14)).push(heading("Chats"));
     let mut chats = app.chats_in(None).filter(|c| !c.pinned).peekable();
     if chats.peek().is_none() {
-        list = list.push(hint("Your chats will appear here.", 10));
+        list = list.push(note("Your chats will appear here.", 10));
     }
     for chat in chats {
         list = list.push(chat_row(app, chat, 27));
@@ -158,22 +163,22 @@ fn results(app: &App) -> Column<'_, Message> {
         }
     }
     if none {
-        list = list.push(hint("No chat has these words.", 10));
+        list = list.push(note("No chat has these words.", 10));
     }
     list
 }
 
 /// Hides the sidebar or brings it back.
-pub fn toggle<'a>() -> Element<'a, Message> {
-    tooltip(
+pub fn toggle<'a>(app: &App) -> Element<'a, Message> {
+    let button = tooltip(
         icon_button(Icon::Sidebar).on_press(Message::ToggleSidebar),
         container(text(format!("Sidebar  ·  {SHORTCUT_KEY} + B")).size(12))
             .padding([6, 10])
             .style(theme::floating),
         tooltip::Position::Bottom,
     )
-    .gap(4)
-    .into()
+    .gap(4);
+    hint(app, button, Hint::new("sidebar"))
 }
 
 /// Opens the Models page. It also shows how far a download is.
@@ -181,7 +186,7 @@ fn models_row(app: &App) -> Element<'_, Message> {
     let progress = app
         .downloads
         .first()
-        .map(|d| text(d.percent()).size(12).color(theme::MUTED));
+        .map(|d| text(d.percent()).size(12).color(theme::muted()));
     let label = row![
         Icon::Models.size(14.0),
         text("Models").size(14),
@@ -208,13 +213,13 @@ fn shelf(app: &App) -> Shelf {
 }
 
 fn heading<'a>(label: &'a str) -> Element<'a, Message> {
-    container(text(label).size(12).font(theme::BOLD).color(theme::MUTED))
+    container(text(label).size(12).font(theme::BOLD).color(theme::muted()))
         .padding([6, 10])
         .into()
 }
 
-fn hint<'a>(label: &'a str, left: u32) -> Element<'a, Message> {
-    container(text(label).size(12).color(theme::FAINT))
+fn note<'a>(label: &'a str, left: u32) -> Element<'a, Message> {
+    container(text(label).size(12).color(theme::faint()))
         .padding(iced::padding::left(left).vertical(5).right(10))
         .into()
 }
@@ -235,7 +240,7 @@ fn project_row<'a>(app: &'a App, project: &'a Project) -> Element<'a, Message> {
     }
     let selected = app.page == Page::Project(project.id);
     let label = row![
-        Icon::Folder.size(14.0),
+        project_symbol(app, project, 14.0),
         text(shorten(&project.name, 22))
             .size(14)
             .wrapping(text::Wrapping::None)
@@ -270,7 +275,8 @@ fn plain_chat_row<'a>(app: &'a App, chat: &'a Chat, max: usize) -> Element<'a, M
         let label = text(shorten(&chat.title, max))
             .size(14)
             .wrapping(text::Wrapping::None);
-        with_menu(app, item, sidebar_button(label, app.page == page, page))
+        let row = with_menu(app, item, sidebar_button(label, app.page == page, page));
+        hint(app, row, Hint::new("chat_row"))
     })
 }
 
@@ -334,6 +340,14 @@ fn menu<'a>(app: &'a App, item: Item) -> Element<'a, Message> {
             .style(theme::ghost)
             .on_press(Message::Rename(item))
     ];
+    if let Item::Project(id) = item {
+        items = items.push(
+            labelled(Icon::Palette, "Change symbol")
+                .width(Fill)
+                .style(theme::ghost)
+                .on_press(Message::AskSymbol(id)),
+        );
+    }
     if let Item::Chat(id) = item {
         let entry = |icon, label: &'static str, message| {
             labelled(icon, label)
@@ -385,7 +399,7 @@ fn menu<'a>(app: &'a App, item: Item) -> Element<'a, Message> {
         labelled(Icon::Trash, "Delete")
             .width(Fill)
             .style(|t, s| button::Style {
-                text_color: theme::RED,
+                text_color: theme::red(),
                 ..theme::ghost(t, s)
             })
             .on_press(Message::AskDelete(item)),
@@ -403,16 +417,24 @@ fn profile(app: &App) -> Element<'_, Message> {
         Some(c) => (
             c.to_uppercase().to_string(),
             shorten(name, 20),
-            theme::WHITE,
+            theme::white(),
         ),
-        None => ("?".to_owned(), "Add your name".to_owned(), theme::MUTED),
+        None => ("?".to_owned(), "Add your name".to_owned(), theme::muted()),
     };
-    let picture = container(text(initial).size(14).font(theme::BOLD))
-        .center(32)
-        .style(theme::outlined(theme::HOVER, theme::LINE, 16.0));
+    let picture: Element<'_, Message> = match app.photo() {
+        Some(photo) => image(photo.clone()).width(32).height(32).into(),
+        None => container(text(initial).size(14).font(theme::BOLD))
+            .center(32)
+            .style(theme::outlined(theme::hover(), theme::line(), 16.0))
+            .into(),
+    };
+    // A click opens the settings with the name and the photo.
+    let picture = mouse_area(picture)
+        .on_press(Message::OpenSettings)
+        .interaction(iced::mouse::Interaction::Pointer);
     container(
         row![
-            picture,
+            hint(app, picture, Hint::new("set_photo")),
             container(
                 text(label)
                     .size(14)
@@ -421,13 +443,21 @@ fn profile(app: &App) -> Element<'_, Message> {
             )
             .width(Fill)
             .clip(true),
-            super::tip_above(
-                icon_button(Icon::Help).on_press(Message::Open(Page::Guide)),
-                "Guide  ·  F1"
+            hint(
+                app,
+                super::tip_above(
+                    icon_button(Icon::Help).on_press(Message::Open(Page::Guide)),
+                    "Guide  ·  F1"
+                ),
+                Hint::new("guide")
             ),
-            super::tip_above(
-                icon_button(Icon::Settings).on_press(Message::OpenSettings),
-                format!("Settings  ·  {SHORTCUT_KEY} + ,")
+            hint(
+                app,
+                super::tip_above(
+                    icon_button(Icon::Settings).on_press(Message::OpenSettings),
+                    format!("Settings  ·  {SHORTCUT_KEY} + ,")
+                ),
+                Hint::new("settings")
             ),
         ]
         .spacing(6)

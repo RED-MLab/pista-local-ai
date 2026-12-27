@@ -6,13 +6,16 @@
 //!   groups.json        the projects in the sidebar, which were called groups before
 //!   chats/<id>.json    one file per chat, with its messages
 //!   files/             the text of added documents, and small copies of pictures
+//!   look/              the background, the photo and the pictures of projects
 //!   ollama.log         what Ollama printed, when the app started it
 //! ```
 //!
 //! Only the chat that is open has its messages in memory.
 
 use crate::{
+    buddy::voice::Volume,
     files::{Attachment, Contents},
+    look::Look,
     prompt::{Mode, Tone},
     system::{self, Correction},
 };
@@ -31,6 +34,8 @@ pub type Id = u64;
 pub struct Settings {
     /// What the model should call the user.
     pub name: String,
+    /// What every new answer should keep in mind about the user.
+    pub about: String,
     pub model: Option<String>,
     /// The mode and tone that new chats start with.
     pub mode: Mode,
@@ -48,6 +53,14 @@ pub struct Settings {
     pub creativity: Creativity,
     /// Whether models that can reason do it before they answer.
     pub think: bool,
+    pub look: Look,
+    /// Whether a pista above the input shows what the model is doing.
+    pub worker: bool,
+    /// Whether a pista in the corner explains things, and how loud.
+    pub helper: bool,
+    pub volume: Volume,
+    /// Whether the pista has said hello.
+    pub met: bool,
 }
 
 /// How much the model varies its words.
@@ -117,6 +130,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             name: String::new(),
+            about: String::new(),
             model: None,
             mode: Mode::default(),
             tone: Tone::default(),
@@ -128,6 +142,11 @@ impl Default for Settings {
             context: None,
             creativity: Creativity::default(),
             think: false,
+            look: Look::default(),
+            worker: true,
+            helper: true,
+            volume: Volume::default(),
+            met: false,
         }
     }
 }
@@ -144,6 +163,11 @@ pub struct Project {
     pub instructions: String,
     #[serde(default)]
     pub files: Vec<Attachment>,
+    /// The name of its symbol, or a file with a picture in the folder `look`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,6 +318,14 @@ impl Store {
         }
     }
 
+    /// Only the size of everything, which is needed before the window opens.
+    pub fn zoom(&self) -> f32 {
+        read::<Settings>(&self.dir.join("settings.json"))
+            .unwrap_or_default()
+            .look
+            .zoom()
+    }
+
     pub fn save_settings(&self, settings: &Settings) -> io::Result<()> {
         self.write("settings.json", settings)
     }
@@ -368,6 +400,39 @@ impl Store {
         for attachment in attachments {
             let _ = fs::remove_file(self.file_path(attachment));
         }
+    }
+
+    /// Saves a picture for the look of the app and returns the name of its file.
+    pub fn add_look(&self, bytes: &[u8], ending: &str) -> io::Result<String> {
+        let file = format!("{}.{ending}", new_id());
+        self.write_bytes(&format!("look/{file}"), bytes)?;
+        Ok(file)
+    }
+
+    pub fn read_look(&self, file: &str) -> io::Result<Vec<u8>> {
+        let name = Path::new(file).file_name().unwrap_or_default();
+        fs::read(self.dir.join("look").join(name))
+    }
+
+    /// Deletes the pictures that nothing uses any more.
+    pub fn clean_look(&self, used: &[&str]) {
+        let Ok(files) = fs::read_dir(self.dir.join("look")) else {
+            return;
+        };
+        for file in files.flatten() {
+            let name = file.file_name();
+            if !used.iter().any(|u| name == **u) {
+                let _ = fs::remove_file(file.path());
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn look_files(&self) -> Vec<String> {
+        let files = fs::read_dir(self.dir.join("look")).into_iter().flatten();
+        files
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect()
     }
 
     /// Only the last part of the name is used, so it can't lead out of the folder.
@@ -491,6 +556,8 @@ mod tests {
             expanded: true,
             instructions: "Use British spelling.".into(),
             files: Vec::new(),
+            symbol: Some("leaf".into()),
+            picture: None,
         }];
         let mut reply = Message::new(Role::Assistant, "**Hi**".into());
         reply.tokens_per_second = Some(12.5);

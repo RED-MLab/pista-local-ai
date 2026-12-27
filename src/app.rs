@@ -1,11 +1,17 @@
 //! The state of the app and everything that can change it.
 
 use crate::{
+    buddy::{
+        helper::{self, Facts, Helper, Hint},
+        mood::Mood,
+        voice::Volume,
+    },
     catalog::Shelf,
     chat::{Conversation, INPUT, Job, MESSAGES, Models, Notice, Pending, Phase, Retry},
     downloads::Download,
     files::{self, Attachment, Contents},
     guide::Guide,
+    look::{self, Background, Look},
     ollama::{self, Abilities, Client, Event, Failure, Model, PullEvent},
     prompt::{Mode, Tone, shorten},
     server::{self, Server},
@@ -14,7 +20,7 @@ use crate::{
     system::{self, Computer, Correction, Ram, Room},
 };
 use iced::{
-    Subscription, Task, keyboard,
+    Size, Subscription, Task, keyboard,
     keyboard::key::Named,
     widget::{Id as WidgetId, operation, scrollable, text_editor},
     window,
@@ -60,12 +66,43 @@ pub enum Dialog {
     DeleteModel(Model),
     /// A model is still downloading while the user closes the app.
     Quit,
-    Settings {
-        settings: Settings,
-        /// The tone being written, before it is added.
-        new_tone: String,
-    },
+    Settings(Box<EditSettings>),
+    /// Picking a symbol for a project.
+    Symbol(Id),
 }
+
+/// The settings while they are changed.
+#[derive(Debug, Clone)]
+pub struct EditSettings {
+    pub settings: Settings,
+    /// The tone being written, before it is added.
+    pub new_tone: String,
+    pub tab: Tab,
+}
+
+/// A part of the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    You,
+    Look,
+    Pista,
+    Answers,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 4] = [Tab::You, Tab::Look, Tab::Pista, Tab::Answers];
+}
+
+/// What a picture is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureFor {
+    Photo,
+    Background,
+    Project(Id),
+}
+
+/// What the background was painted for: the look and the size in pixels.
+type Painted = (Look, u32, u32);
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -120,6 +157,26 @@ pub enum Message {
     RemoveKept(usize),
 
     OpenSettings,
+    OpenSettingsAt(Tab),
+    SettingsTab(Tab),
+    SettingsAbout(text_editor::Action),
+    SettingsLook(Look),
+    SettingsWorker(bool),
+    SettingsHelper(bool),
+    SettingsVolume(Volume),
+    PickPicture(PictureFor),
+    /// `None` when the window was closed without picking one.
+    PicturePicked(PictureFor, Option<Result<Vec<u8>, String>>),
+    AskSymbol(Id),
+    PickSymbol(Id, &'static str),
+    /// The background is ready.
+    PaintedBackground(Box<Painted>, Option<iced::widget::image::Handle>),
+    WindowSize(window::Id, Size),
+    WindowScale(f32),
+    WindowFocus(bool),
+    Helper(helper::Event),
+    /// The pista above the input has danced enough.
+    CheerOver,
     SettingsName(String),
     SettingsMode(Mode),
     SettingsTone(Tone),
@@ -319,13 +376,28 @@ pub struct App {
     /// The instructions of the project on screen.
     pub(crate) instructions: text_editor::Content,
     pub(crate) guide: Guide,
+
+    pub(crate) helper: Helper,
+    /// How the last answer ended, and in which chat. It is shown for a moment.
+    pub(crate) cheer: Option<(Id, Mood)>,
+    /// The text about the user, while the settings are open.
+    pub(crate) about: text_editor::Content,
+    /// The pictures of the look, by the name of their file.
+    pub(crate) pictures: HashMap<String, iced::widget::image::Handle>,
+    pub(crate) background: Option<iced::widget::image::Handle>,
+    painted: Option<Painted>,
+    painting: bool,
+    pub(crate) window: Size,
+    scale: f32,
 }
 
 impl App {
     pub fn start() -> (Self, Task<Message>) {
         let (mut app, task) = Self::with(Store::new(Store::default_dir()), ollama::DEFAULT_URL);
         app.may_start = true;
-        (app, task)
+        app.helper.may_talk = true;
+        let hello = app.greet();
+        (app, Task::batch([task, hello]))
     }
 
     fn with(store: Store, url: &str) -> (Self, Task<Message>) {
@@ -371,6 +443,15 @@ impl App {
             found: Vec::new(),
             instructions: text_editor::Content::new(),
             guide: Guide::default(),
+            helper: Helper::default(),
+            cheer: None,
+            about: text_editor::Content::new(),
+            pictures: HashMap::new(),
+            background: None,
+            painted: None,
+            painting: false,
+            window: Size::ZERO,
+            scale: 1.0,
             store,
             settings: loaded.settings,
             projects: loaded.projects,
@@ -388,6 +469,7 @@ impl App {
             computer.unwrap_or_default()
         };
         let task = Task::batch([
+            app.show_look(),
             app.open(Page::New),
             app.find_models(),
             Task::perform(look, Message::ComputerFound),
@@ -406,7 +488,7 @@ impl App {
 
     pub fn subscription(&self) -> Subscription<Message> {
         // This also hears keys that a focused text box used, so Escape always works at once.
-        let keys = iced::event::listen_with(|event, _, _| match event {
+        let keys = iced::event::listen_with(|event, _, id| match event {
             iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
                 match key.as_ref() {
                     keyboard::Key::Named(Named::Escape) => Some(Message::Escape),
@@ -428,6 +510,12 @@ impl App {
                 }
             }
             iced::Event::Window(event) => match event {
+                window::Event::Opened { size, .. } | window::Event::Resized(size) => {
+                    Some(Message::WindowSize(id, size))
+                }
+                window::Event::Rescaled(scale) => Some(Message::WindowScale(scale)),
+                window::Event::Focused => Some(Message::WindowFocus(true)),
+                window::Event::Unfocused => Some(Message::WindowFocus(false)),
                 window::Event::FileHovered(_) => Some(Message::Hovering(true)),
                 window::Event::FilesHoveredLeft => Some(Message::Hovering(false)),
                 window::Event::FileDropped(path) => Some(Message::FilesPicked {
@@ -450,6 +538,13 @@ impl App {
         if self.job.as_ref().is_some_and(|j| j.phase != Phase::Writing) {
             all.push(iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick));
         }
+        if self.settings.helper {
+            let tick = iced::time::every(Duration::from_secs(10));
+            all.push(tick.map(|_| Message::Helper(helper::Event::Tick)));
+        }
+        if self.cheer.is_some() {
+            all.push(iced::time::every(Duration::from_secs(4)).map(|_| Message::CheerOver));
+        }
         if self.page == Page::Models {
             all.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::Tick));
         }
@@ -457,6 +552,13 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        let before = Facts::of(self);
+        let task = self.change(message);
+        let news = self.comment(&before);
+        Task::batch([task, news, self.show_look()])
+    }
+
+    fn change(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ToggleSidebar => {
                 self.settings.sidebar_hidden = !self.settings.sidebar_hidden;
@@ -623,13 +725,78 @@ impl App {
                 }
             }
 
-            Message::OpenSettings => {
-                self.dialog = Some(Dialog::Settings {
+            Message::OpenSettings => return self.change(Message::OpenSettingsAt(Tab::You)),
+            Message::OpenSettingsAt(tab) => {
+                self.about = text_editor::Content::with_text(&self.settings.about);
+                self.dialog = Some(Dialog::Settings(Box::new(EditSettings {
                     settings: self.settings.clone(),
                     new_tone: String::new(),
-                });
-                return operation::focus(SETTINGS_NAME);
+                    tab,
+                })));
+                if tab == Tab::You {
+                    return operation::focus(SETTINGS_NAME);
+                }
             }
+            Message::SettingsTab(tab) => {
+                if let Some(Dialog::Settings(edit)) = &mut self.dialog {
+                    edit.tab = tab;
+                }
+                if tab == Tab::You {
+                    return operation::focus(SETTINGS_NAME);
+                }
+            }
+            Message::SettingsAbout(action) => self.about.perform(action),
+            Message::SettingsLook(look) => self.edit_settings(|s| s.look = look),
+            Message::SettingsWorker(on) => self.edit_settings(|s| s.worker = on),
+            Message::SettingsHelper(on) => {
+                self.edit_settings(|s| s.helper = on);
+                if on {
+                    return self.say(Hint::new("hello"));
+                }
+                self.hush();
+            }
+            Message::SettingsVolume(volume) => {
+                self.edit_settings(|s| s.volume = volume);
+                return self.try_voice();
+            }
+            Message::PickPicture(what) => return pick_picture(what),
+            Message::PicturePicked(what, picked) => match picked {
+                Some(Ok(bytes)) => self.use_picture(what, &bytes),
+                Some(Err(e)) => {
+                    self.dialog = None;
+                    self.notice = Some(Failure::other("The picture can't be used", e).into());
+                }
+                None => {}
+            },
+            Message::AskSymbol(id) => {
+                self.menu = None;
+                self.dialog = Some(Dialog::Symbol(id));
+            }
+            Message::PickSymbol(id, symbol) => {
+                self.dialog = None;
+                if let Some(project) = self.projects.iter_mut().find(|p| p.id == id) {
+                    project.symbol = Some(symbol.to_owned());
+                    project.picture = None;
+                }
+                self.save_projects();
+                self.clean_look();
+            }
+            Message::PaintedBackground(painted, picture) => {
+                self.painting = false;
+                self.background = picture;
+                self.painted = Some(*painted);
+            }
+            Message::WindowSize(id, size) => {
+                let first = self.window == Size::ZERO;
+                self.window = size;
+                if first {
+                    return window::scale_factor(id).map(Message::WindowScale);
+                }
+            }
+            Message::WindowScale(scale) => self.scale = scale,
+            Message::WindowFocus(focused) => self.helper.focused = focused,
+            Message::Helper(event) => return self.helper_event(event),
+            Message::CheerOver => self.cheer = None,
             Message::SettingsName(name) => self.edit_settings(|s| s.name = name),
             Message::SettingsMode(mode) => self.edit_settings(|s| s.mode = mode),
             Message::SettingsTone(tone) => self.edit_settings(|s| s.tone = tone),
@@ -644,13 +811,13 @@ impl App {
                 self.edit_settings(|s| s.timeout_minutes = n);
             }
             Message::SettingsNewTone(text) => {
-                if let Some(Dialog::Settings { new_tone, .. }) = &mut self.dialog {
-                    *new_tone = text;
+                if let Some(Dialog::Settings(edit)) = &mut self.dialog {
+                    edit.new_tone = text;
                 }
             }
             Message::SettingsAddTone => {
-                if let Some(Dialog::Settings { settings, new_tone }) = &mut self.dialog {
-                    add_tone(settings, &std::mem::take(new_tone));
+                if let Some(Dialog::Settings(edit)) = &mut self.dialog {
+                    add_tone(&mut edit.settings, &std::mem::take(&mut edit.new_tone));
                 }
             }
             Message::SettingsRemoveTone(tone) => self.edit_settings(|s| {
@@ -660,13 +827,11 @@ impl App {
                 }
             }),
             Message::SaveSettings => {
-                if let Some(Dialog::Settings {
-                    mut settings,
-                    new_tone,
-                }) = self.dialog.take()
-                {
-                    add_tone(&mut settings, &new_tone);
+                if let Some(Dialog::Settings(edit)) = self.dialog.take() {
+                    let mut settings = edit.settings;
+                    add_tone(&mut settings, &edit.new_tone);
                     settings.name = settings.name.trim().to_owned();
+                    settings.about = self.about.text().trim().to_owned();
                     self.draft.mode = settings.mode;
                     self.draft.tone = settings.tone.clone();
                     // These may have been changed while the dialog was open.
@@ -674,14 +839,20 @@ impl App {
                     settings.sidebar_hidden = self.settings.sidebar_hidden;
                     settings.hardware = self.settings.hardware;
                     settings.think = self.settings.think;
+                    // The window stays as big as it is, so bigger things have less room.
+                    self.window = self.window * (self.zoom() / settings.look.zoom());
                     self.settings = settings;
                     self.set_up_client();
                     self.save_settings();
+                    self.clean_look();
                     return operation::focus(INPUT);
                 }
             }
             Message::CloseDialog => {
-                self.dialog = None;
+                if matches!(self.dialog.take(), Some(Dialog::Settings(_))) {
+                    // Pictures that were picked but not saved.
+                    self.clean_look();
+                }
                 return operation::focus(INPUT);
             }
 
@@ -810,7 +981,7 @@ impl App {
                 return operation::focus(INPUT);
             }
             Message::PickTone(ToneChoice::WriteOwn) => {
-                return self.update(Message::OpenSettings);
+                return self.change(Message::OpenSettingsAt(Tab::Answers));
             }
             Message::FindModels => return self.find_models(),
             Message::ModelsFound(result) => {
@@ -832,7 +1003,7 @@ impl App {
                 } else if self.renaming.is_some() {
                     self.renaming = None;
                 } else if self.dialog.is_some() {
-                    return self.update(Message::CloseDialog);
+                    return self.change(Message::CloseDialog);
                 } else if self.editing.is_some() {
                     self.stop_editing();
                 } else if !self.search.is_empty() {
@@ -984,6 +1155,7 @@ impl App {
             }
             self.projects.retain(|g| g.id != id);
             self.save_projects();
+            self.clean_look();
         }
         let gone = match self.page {
             Page::New => self.draft.project.is_some() && self.draft.project == project,
@@ -1014,15 +1186,141 @@ impl App {
         self.report("save the chat", result);
     }
 
-    fn edit_settings(&mut self, edit: impl FnOnce(&mut Settings)) {
-        if let Some(Dialog::Settings { settings, .. }) = &mut self.dialog {
-            edit(settings);
+    pub(crate) fn edit_settings(&mut self, change: impl FnOnce(&mut Settings)) {
+        if let Some(Dialog::Settings(edit)) = &mut self.dialog {
+            change(&mut edit.settings);
         }
     }
 
     pub(crate) fn save_settings(&mut self) {
         let result = self.store.save_settings(&self.settings);
         self.report("save the settings", result);
+    }
+
+    /// Whether the window is too small for everything next to each other.
+    pub(crate) fn is_narrow(&self) -> bool {
+        self.window.width < 900.0
+    }
+
+    /// The size of everything in the window, for screens that are hard to read.
+    pub fn zoom(&self) -> f32 {
+        self.settings.look.zoom()
+    }
+
+    /// Uses the colours of the look, and paints the background again if it changed.
+    fn show_look(&mut self) -> Task<Message> {
+        let look = self.shown_settings().look.clone();
+        crate::theme::set(look.colors());
+        let mut wanted: Vec<String> = look.photo.iter().cloned().collect();
+        wanted.extend(self.projects.iter().filter_map(|p| p.picture.clone()));
+        for file in wanted {
+            if self.pictures.contains_key(&file) {
+                continue;
+            }
+            // Photos are round, and symbols only have round corners.
+            let radius = if look.photo.as_ref() == Some(&file) {
+                0.5
+            } else {
+                0.24
+            };
+            let bytes = self.store.read_look(&file).ok();
+            if let Some(picture) = bytes.and_then(|b| look::rounded(&b, radius)) {
+                self.pictures.insert(file, picture);
+            }
+        }
+
+        if self.window == Size::ZERO || self.painting {
+            return Task::none();
+        }
+        let pixels = |length: f32| (length * self.scale * self.zoom()).round() as u32;
+        let (width, height) = (pixels(self.window.width), pixels(self.window.height));
+        // Only what can be seen in the background counts.
+        let mut key = Look {
+            photo: None,
+            size: 100,
+            ..look
+        };
+        if key.background != Background::Own {
+            key.picture = None;
+            key.cover = 0;
+        }
+        let painted = (key, width, height);
+        if self.painted.as_ref() == Some(&painted) {
+            return Task::none();
+        }
+        if painted.0.background == Background::Plain {
+            self.background = None;
+            self.painted = Some(painted);
+            return Task::none();
+        }
+        self.painting = true;
+        let store = self.store.clone();
+        let work = tokio::task::spawn_blocking(move || {
+            let (look, width, height) = &painted;
+            let own = look.picture.as_ref().and_then(|p| store.read_look(p).ok());
+            let picture = look::paint(look, own.as_deref(), *width, *height);
+            (painted, picture)
+        });
+        Task::perform(work, |done| match done {
+            Ok((painted, picture)) => Message::PaintedBackground(Box::new(painted), picture),
+            // The work was stopped, because the app closes.
+            Err(_) => Message::CloseMenu,
+        })
+    }
+
+    /// Lets the user hear how loud the pista is now.
+    fn try_voice(&mut self) -> Task<Message> {
+        if self.shown_settings().volume == Volume::Off {
+            self.hush();
+            return Task::none();
+        }
+        self.say_aloud("voice_on")
+    }
+
+    fn use_picture(&mut self, what: PictureFor, bytes: &[u8]) {
+        let ending = if what == PictureFor::Background {
+            "jpg"
+        } else {
+            "png"
+        };
+        let file = match self.store.add_look(bytes, ending) {
+            Ok(file) => file,
+            Err(e) => {
+                self.report("save the picture", Err(e));
+                return;
+            }
+        };
+        match what {
+            PictureFor::Photo => self.edit_settings(|s| s.look.photo = Some(file)),
+            PictureFor::Background => self.edit_settings(|s| {
+                s.look.picture = Some(file);
+                s.look.background = Background::Own;
+            }),
+            PictureFor::Project(id) => {
+                self.dialog = None;
+                if let Some(project) = self.projects.iter_mut().find(|p| p.id == id) {
+                    project.picture = Some(file);
+                }
+                self.save_projects();
+                self.clean_look();
+            }
+        }
+    }
+
+    /// Deletes pictures that are not used any more.
+    fn clean_look(&mut self) {
+        let look = &self.settings.look;
+        let of_projects = self.projects.iter().filter_map(|p| p.picture.as_deref());
+        let used: Vec<&str> = look
+            .photo
+            .as_deref()
+            .into_iter()
+            .chain(look.picture.as_deref())
+            .chain(of_projects)
+            .collect();
+        self.store.clean_look(&used);
+        self.pictures
+            .retain(|file, _| used.contains(&file.as_str()));
     }
 
     pub(crate) fn save_projects(&mut self) {
@@ -1064,6 +1362,12 @@ impl App {
         self.client.temperature = self.settings.creativity.temperature();
     }
 
+    /// The round photo of the user, if there is one.
+    pub(crate) fn photo(&self) -> Option<&iced::widget::image::Handle> {
+        self.pictures
+            .get(self.shown_settings().look.photo.as_ref()?)
+    }
+
     pub(crate) fn chat(&self, id: Id) -> Option<&Chat> {
         self.chats.iter().find(|c| c.id == id)
     }
@@ -1082,6 +1386,26 @@ impl App {
             Item::Project(id) => self.project(id).map(|g| g.name.as_str()),
         }
     }
+}
+
+/// Opens the system's window for picking a picture and makes it small enough.
+fn pick_picture(what: PictureFor) -> Task<Message> {
+    let pick = async move {
+        let window = rfd::AsyncFileDialog::new()
+            .set_title("Pick a picture")
+            .add_filter("Pictures", &files::PICTURES);
+        let path = window.pick_file().await?.path().to_owned();
+        let work = tokio::task::spawn_blocking(move || {
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            match what {
+                PictureFor::Photo => look::square(&bytes, 256),
+                PictureFor::Project(_) => look::square(&bytes, 128),
+                PictureFor::Background => look::shrink(&bytes, 2880),
+            }
+        });
+        Some(work.await.unwrap_or_else(|e| Err(e.to_string())))
+    };
+    Task::perform(pick, move |picked| Message::PicturePicked(what, picked))
 }
 
 /// Saves a tone the user wrote and selects it.
@@ -1707,5 +2031,182 @@ mod tests {
         let _ = app.update(Message::SaveSettings);
         assert_eq!(app.client.context, 32768);
         assert_eq!(app.client.temperature, Some(0.2));
+    }
+
+    use crate::buddy::{helper::Event as Pista, voice::Line};
+
+    /// The mouse goes to something and stays there.
+    fn hover(app: &mut App, hint: Hint) {
+        let _ = app.update(Message::Helper(Pista::Over(hint)));
+        // There is no way to look at the timer, so every number is tried.
+        for visit in 0..100 {
+            let _ = app.update(Message::Helper(Pista::Stayed(visit)));
+        }
+    }
+
+    fn said(app: &App) -> Option<&'static str> {
+        app.helper.said.as_ref().map(|said| said.line.name)
+    }
+
+    #[test]
+    fn the_pista_explains_what_the_mouse_is_over() {
+        let (mut app, _) = app();
+        app.hush();
+        hover(&mut app, Hint::new("send"));
+        assert_eq!(said(&app), Some("send"));
+        hover(&mut app, Hint::quant("q4_K_M"));
+        assert_eq!(said(&app), Some("q4"));
+
+        // Another page has other buttons, which must not be covered.
+        let _ = app.update(Message::ShowModels(Shelf::Chat));
+        assert_eq!(said(&app), None);
+
+        // A click gives a joke or a tip, and the cross ends it.
+        let _ = app.update(Message::Helper(Pista::Poke));
+        assert!(said(&app).is_some());
+        let _ = app.update(Message::Helper(Pista::Close));
+        assert_eq!(said(&app), None);
+    }
+
+    #[test]
+    fn the_pista_can_be_muted_and_sent_away() {
+        let (mut app, store) = app();
+        let _ = app.update(Message::Helper(Pista::Mute));
+        assert_eq!(store.load().settings.volume, Volume::Off);
+        let _ = app.update(Message::Helper(Pista::GoAway));
+        assert!(!store.load().settings.helper);
+        hover(&mut app, Hint::new("send"));
+        assert_eq!(said(&app), None, "it is not there any more");
+
+        let _ = app.update(Message::OpenSettings);
+        let _ = app.update(Message::SettingsHelper(true));
+        let _ = app.update(Message::SaveSettings);
+        assert!(store.load().settings.helper);
+    }
+
+    #[test]
+    fn the_pista_tells_news_and_gives_every_tip() {
+        let (mut app, _) = app();
+        app.hush();
+        let more = ["big", "small", "new"].map(|name| Model {
+            name: name.into(),
+            size: 1,
+            ..Model::default()
+        });
+        let _ = app.update(Message::ModelsFound(Ok(more.to_vec())));
+        assert_eq!(said(&app), Some("model_ready"));
+
+        app.ram = Some(Ram {
+            total: 16_000_000_000,
+            free: 8_000_000_000,
+        });
+        let _ = app.update(Message::ComputerFound(Computer::default()));
+        let mut heard = std::collections::HashSet::new();
+        for _ in 0..100 {
+            let _ = app.update(Message::Helper(Pista::Poke));
+            heard.extend(said(&app));
+        }
+        for line in ["tip_", "poke_"].iter().flat_map(|part| Line::all(part)) {
+            assert!(heard.contains(line.name), "{} is never said", line.name);
+        }
+    }
+
+    #[test]
+    fn the_worker_shows_what_the_model_does() {
+        let (mut app, _) = app();
+        send(&mut app, "How far is it?");
+        event(&mut app, Event::Loading);
+        assert_eq!(app.job.as_ref().unwrap().mood, Mood::Loading);
+        event(&mut app, Event::Loaded);
+        assert_eq!(app.job.as_ref().unwrap().mood, Mood::Reading);
+        event(
+            &mut app,
+            Event::Thinking("So 240 / 80 = 3 and 3 * 2 = 6".into()),
+        );
+        assert_eq!(app.job.as_ref().unwrap().mood, Mood::Counting);
+        event(&mut app, Event::Text("Six".into()));
+        assert_eq!(app.job.as_ref().unwrap().mood, Mood::Writing);
+        answer(&mut app, " hours");
+        assert_eq!(app.cheer.map(|(_, mood)| mood), Some(Mood::Done));
+        let _ = app.update(Message::CheerOver);
+        assert!(app.cheer.is_none());
+    }
+
+    fn picture() -> Vec<u8> {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 90, 20, 255]))
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn the_look_is_saved_or_forgotten() {
+        let (mut app, store) = app();
+        let _ = app.update(Message::OpenSettingsAt(Tab::Look));
+        let forest = Look {
+            theme: look::Theme::Forest,
+            ..Look::default()
+        };
+        let _ = app.update(Message::SettingsLook(forest));
+        let _ = app.update(Message::PicturePicked(
+            PictureFor::Photo,
+            Some(Ok(picture())),
+        ));
+        assert!(app.photo().is_some(), "it is shown before it is saved");
+        assert_eq!(store.look_files().len(), 1);
+        let _ = app.update(Message::CloseDialog);
+        assert_eq!(app.settings.look, Look::default());
+        assert!(app.photo().is_none());
+        assert!(store.look_files().is_empty(), "nothing is left behind");
+
+        let _ = app.update(Message::OpenSettingsAt(Tab::Look));
+        let own = PictureFor::Background;
+        let _ = app.update(Message::PicturePicked(own, Some(Ok(picture()))));
+        let _ = app.update(Message::SaveSettings);
+        let saved = store.load().settings.look;
+        assert_eq!(saved.background, Background::Own);
+        assert_eq!(store.look_files(), [saved.picture.unwrap()]);
+    }
+
+    #[test]
+    fn projects_have_symbols_or_pictures() {
+        let (mut app, store) = app();
+        let id = new_project(&mut app, "Biology");
+        let _ = app.update(Message::AskSymbol(id));
+        let _ = app.update(Message::PickSymbol(id, "leaf"));
+        assert!(app.dialog.is_none());
+        assert_eq!(store.load().projects[0].symbol.as_deref(), Some("leaf"));
+
+        let what = PictureFor::Project(id);
+        let _ = app.update(Message::PicturePicked(what, Some(Ok(picture()))));
+        assert!(store.load().projects[0].picture.is_some());
+        assert_eq!(store.look_files().len(), 1);
+        let _ = app.update(Message::PickSymbol(id, "rocket"));
+        assert!(store.load().projects[0].picture.is_none());
+        assert!(store.look_files().is_empty());
+
+        let _ = app.update(Message::PicturePicked(what, Some(Ok(picture()))));
+        let _ = app.update(Message::AskDelete(Item::Project(id)));
+        let _ = app.update(Message::Delete {
+            item: Item::Project(id),
+            with_chats: false,
+        });
+        assert!(app.projects.is_empty());
+        assert!(store.look_files().is_empty());
+    }
+
+    #[test]
+    fn the_model_knows_the_user() {
+        let (mut app, _) = app();
+        let _ = app.update(Message::OpenSettings);
+        app.about = text_editor::Content::with_text("I am a baker.");
+        let _ = app.update(Message::SaveSettings);
+        let id = send(&mut app, "Hello");
+        assert!(
+            app.request(id).unwrap().0[0]
+                .content
+                .contains("I am a baker.")
+        );
     }
 }

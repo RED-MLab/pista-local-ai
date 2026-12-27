@@ -1,6 +1,10 @@
-//! Colours, fonts and widget styles. Orange is only ever used for thin outlines.
+//! Fonts and widget styles, in the colours of the picked theme. The accent colour, which is orange
+//! at first, is only ever used for thin outlines.
 
-use crate::system::Fit;
+use crate::{
+    look::{self, Colors},
+    system::Fit,
+};
 use iced::{
     Background, Border, Color, Font, Shadow, Theme,
     border::Radius,
@@ -11,18 +15,61 @@ use iced::{
         button, container, pick_list, progress_bar, rule, scrollable, text, text_editor, text_input,
     },
 };
+use std::cell::Cell;
 
-pub const BLACK: Color = Color::from_rgb8(0x0c, 0x0c, 0x0d);
-pub const SIDEBAR: Color = Color::from_rgb8(0x14, 0x14, 0x16);
-pub const PANEL: Color = Color::from_rgb8(0x1d, 0x1d, 0x20);
-pub const HOVER: Color = Color::from_rgb8(0x27, 0x27, 0x2b);
-pub const LINE: Color = Color::from_rgb8(0x2f, 0x2f, 0x34);
-pub const WHITE: Color = Color::from_rgb8(0xf2, 0xf2, 0xf2);
-pub const LIGHT: Color = Color::from_rgb8(0xc9, 0xc9, 0xcd);
-pub const MUTED: Color = Color::from_rgb8(0x93, 0x93, 0x9b);
-pub const FAINT: Color = Color::from_rgb8(0x5c, 0x5c, 0x64);
-pub const RED: Color = Color::from_rgb8(0xe5, 0x73, 0x73);
-pub const ORANGE: Color = Color::from_rgb8(0xf0, 0x8c, 0x3a);
+thread_local! {
+    /// The colours of the picked theme. Only the thread with the window draws.
+    static COLORS: Cell<Colors> = Cell::new(look::Theme::Classic.colors());
+}
+
+/// Uses these colours from now on.
+pub fn set(colors: Colors) {
+    COLORS.set(colors);
+}
+
+pub fn black() -> Color {
+    COLORS.get().black
+}
+
+pub fn sidebar() -> Color {
+    COLORS.get().sidebar
+}
+
+pub fn panel() -> Color {
+    COLORS.get().panel
+}
+
+pub fn hover() -> Color {
+    COLORS.get().hover
+}
+
+pub fn line() -> Color {
+    COLORS.get().line
+}
+
+pub fn white() -> Color {
+    COLORS.get().white
+}
+
+pub fn light() -> Color {
+    COLORS.get().light
+}
+
+pub fn muted() -> Color {
+    COLORS.get().muted
+}
+
+pub fn faint() -> Color {
+    COLORS.get().faint
+}
+
+pub fn red() -> Color {
+    COLORS.get().red
+}
+
+pub fn accent() -> Color {
+    COLORS.get().accent
+}
 
 pub const UI: Font = Font::with_name("Inter");
 pub const BOLD: Font = Font {
@@ -83,6 +130,11 @@ pub enum Icon {
     Idea = 0xe1c2,
     Brain = 0xe3c6,
     Link = 0xe0b9,
+    Sound = 0xe1ab,
+    Silent = 0xe1ac,
+    User = 0xe19f,
+    AddImage = 0xe1f7,
+    Palette = 0xe1dd,
 }
 
 impl Icon {
@@ -99,12 +151,12 @@ pub fn theme() -> Theme {
     Theme::custom(
         "pista-local-ai",
         Palette {
-            background: BLACK,
-            text: WHITE,
-            primary: LIGHT,
-            success: LIGHT,
-            warning: RED,
-            danger: RED,
+            background: black(),
+            text: white(),
+            primary: light(),
+            success: light(),
+            warning: red(),
+            danger: red(),
         },
     )
 }
@@ -144,8 +196,18 @@ pub fn outlined(fill: Color, line: Color, radius: f32) -> impl Fn(&Theme) -> con
 /// Menus and dialogs that float above the page.
 pub fn floating(_: &Theme) -> container::Style {
     container::Style {
-        background: Some(PANEL.into()),
-        border: border(LINE, 12.0),
+        background: Some(panel().into()),
+        border: border(line(), 12.0),
+        ..container::Style::default()
+    }
+}
+
+/// The speech bubble of the pista, with a thin outline in the accent colour.
+pub fn bubble(_: &Theme) -> container::Style {
+    container::Style {
+        background: Some(panel().into()),
+        border: border(accent().scale_alpha(0.7), 14.0),
+        text_color: Some(white()),
         ..container::Style::default()
     }
 }
@@ -163,17 +225,17 @@ fn button_style(fill: Option<Color>, text: Color, border: Border) -> button::Sty
 pub fn ghost(_: &Theme, status: button::Status) -> button::Style {
     match status {
         button::Status::Hovered | button::Status::Pressed => {
-            button_style(Some(HOVER), WHITE, no_border(8.0))
+            button_style(Some(hover()), white(), no_border(8.0))
         }
-        button::Status::Active => button_style(None, LIGHT, no_border(8.0)),
-        button::Status::Disabled => button_style(None, FAINT, no_border(8.0)),
+        button::Status::Active => button_style(None, light(), no_border(8.0)),
+        button::Status::Disabled => button_style(None, faint(), no_border(8.0)),
     }
 }
 
 pub fn ghost_muted(theme: &Theme, status: button::Status) -> button::Style {
     let mut style = ghost(theme, status);
     if status == button::Status::Active {
-        style.text_color = MUTED;
+        style.text_color = muted();
     }
     style
 }
@@ -182,11 +244,15 @@ pub fn ghost_muted(theme: &Theme, status: button::Status) -> button::Style {
 pub fn sidebar_row(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        let fill = (selected || hovered).then_some(PANEL);
-        let line = if selected { ORANGE } else { Color::TRANSPARENT };
+        let fill = (selected || hovered).then_some(panel());
+        let line = if selected {
+            accent()
+        } else {
+            Color::TRANSPARENT
+        };
         button_style(
             fill,
-            if selected { WHITE } else { LIGHT },
+            if selected { white() } else { light() },
             border(line, 10.0),
         )
     }
@@ -204,7 +270,7 @@ pub fn choice(picked: bool) -> impl Fn(&Theme, button::Status) -> button::Style 
     move |theme, status| {
         let mut style = outline(theme, status);
         if picked {
-            style.border.color = ORANGE;
+            style.border.color = accent();
         }
         style
     }
@@ -214,16 +280,16 @@ pub fn choice(picked: bool) -> impl Fn(&Theme, button::Status) -> button::Style 
 pub fn outline(_: &Theme, status: button::Status) -> button::Style {
     match status {
         button::Status::Hovered | button::Status::Pressed => {
-            button_style(Some(HOVER), WHITE, border(FAINT, 10.0))
+            button_style(Some(hover()), white(), border(faint(), 10.0))
         }
-        button::Status::Active => button_style(Some(PANEL), WHITE, border(LINE, 10.0)),
-        button::Status::Disabled => button_style(Some(PANEL), FAINT, border(LINE, 10.0)),
+        button::Status::Active => button_style(Some(panel()), white(), border(line(), 10.0)),
+        button::Status::Disabled => button_style(Some(panel()), faint(), border(line(), 10.0)),
     }
 }
 
 pub fn danger(theme: &Theme, status: button::Status) -> button::Style {
     button::Style {
-        text_color: RED,
+        text_color: red(),
         ..outline(theme, status)
     }
 }
@@ -232,24 +298,26 @@ pub fn danger(theme: &Theme, status: button::Status) -> button::Style {
 pub fn send(_: &Theme, status: button::Status) -> button::Style {
     match status {
         button::Status::Hovered | button::Status::Pressed => {
-            button_style(Some(LINE), WHITE, border(ORANGE, 18.0))
+            button_style(Some(line()), white(), border(accent(), 18.0))
         }
-        button::Status::Active => button_style(Some(HOVER), WHITE, border(ORANGE, 18.0)),
-        button::Status::Disabled => {
-            button_style(Some(PANEL), FAINT, border(ORANGE.scale_alpha(0.35), 18.0))
-        }
+        button::Status::Active => button_style(Some(hover()), white(), border(accent(), 18.0)),
+        button::Status::Disabled => button_style(
+            Some(panel()),
+            faint(),
+            border(accent().scale_alpha(0.35), 18.0),
+        ),
     }
 }
 
 pub fn input(_: &Theme, status: text_input::Status) -> text_input::Style {
     let focused = matches!(status, text_input::Status::Focused { .. });
     text_input::Style {
-        background: PANEL.into(),
-        border: border(if focused { ORANGE } else { LINE }, 10.0),
-        icon: MUTED,
-        placeholder: FAINT,
-        value: WHITE,
-        selection: FAINT,
+        background: panel().into(),
+        border: border(if focused { accent() } else { line() }, 10.0),
+        icon: muted(),
+        placeholder: faint(),
+        value: white(),
+        selection: faint(),
     }
 }
 
@@ -258,31 +326,31 @@ pub fn search(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let mut style = input(theme, status);
     if matches!(status, text_input::Status::Active) {
         style.background = Color::TRANSPARENT.into();
-        style.border.color = HOVER;
+        style.border.color = hover();
     }
-    style.placeholder = MUTED;
+    style.placeholder = muted();
     style
 }
 
 pub fn editor(_: &Theme, status: text_editor::Status) -> text_editor::Style {
     let focused = matches!(status, text_editor::Status::Focused { .. });
     text_editor::Style {
-        background: PANEL.into(),
-        border: border(if focused { ORANGE } else { LINE }, 22.0),
-        placeholder: MUTED,
-        value: WHITE,
-        selection: FAINT,
+        background: panel().into(),
+        border: border(if focused { accent() } else { line() }, 22.0),
+        placeholder: muted(),
+        value: white(),
+        selection: faint(),
     }
 }
 
 pub fn dropdown(_: &Theme, status: pick_list::Status) -> pick_list::Style {
     let active = !matches!(status, pick_list::Status::Active);
     pick_list::Style {
-        text_color: if active { WHITE } else { LIGHT },
-        placeholder_color: MUTED,
-        handle_color: MUTED,
-        background: if active { HOVER } else { PANEL }.into(),
-        border: border(LINE, 10.0),
+        text_color: if active { white() } else { light() },
+        placeholder_color: muted(),
+        handle_color: muted(),
+        background: if active { hover() } else { panel() }.into(),
+        border: border(line(), 10.0),
     }
 }
 
@@ -291,18 +359,18 @@ pub fn picker(theme: &Theme, status: pick_list::Status) -> pick_list::Style {
     let mut style = dropdown(theme, status);
     if status == pick_list::Status::Active {
         style.background = Color::TRANSPARENT.into();
-        style.border.color = HOVER;
+        style.border.color = hover();
     }
     style
 }
 
 pub fn dropdown_menu(_: &Theme) -> menu::Style {
     menu::Style {
-        background: PANEL.into(),
-        border: border(LINE, 10.0),
-        text_color: LIGHT,
-        selected_text_color: WHITE,
-        selected_background: HOVER.into(),
+        background: panel().into(),
+        border: border(line(), 10.0),
+        text_color: light(),
+        selected_text_color: white(),
+        selected_background: hover().into(),
         shadow: Shadow::default(),
     }
 }
@@ -320,10 +388,10 @@ pub fn dropdown_arrow() -> pick_list::Handle<Font> {
 /// How well a model suits this computer, as a small label.
 pub fn badge(fit: Fit) -> impl Fn(&Theme) -> container::Style {
     let (text, line) = match fit {
-        Fit::Fast => (WHITE, ORANGE),
-        Fit::Good => (WHITE, FAINT),
-        Fit::Slow => (MUTED, LINE),
-        Fit::Tight(_) | Fit::TooBig => (RED, RED.scale_alpha(0.4)),
+        Fit::Fast => (white(), accent()),
+        Fit::Good => (white(), faint()),
+        Fit::Slow => (muted(), line()),
+        Fit::Tight(_) | Fit::TooBig => (red(), red().scale_alpha(0.4)),
     };
     move |theme| container::Style {
         text_color: Some(text),
@@ -334,7 +402,7 @@ pub fn badge(fit: Fit) -> impl Fn(&Theme) -> container::Style {
 /// A soft line between two areas.
 pub fn divider(_: &Theme) -> rule::Style {
     rule::Style {
-        color: HOVER,
+        color: hover(),
         radius: 0.0.into(),
         fill_mode: rule::FillMode::Full,
         snap: true,
@@ -344,8 +412,8 @@ pub fn divider(_: &Theme) -> rule::Style {
 /// A thin, light bar.
 pub fn progress(_: &Theme) -> progress_bar::Style {
     progress_bar::Style {
-        background: LINE.into(),
-        bar: LIGHT.into(),
+        background: line().into(),
+        bar: light().into(),
         border: no_border(3.0),
     }
 }
@@ -354,9 +422,9 @@ pub fn progress(_: &Theme) -> progress_bar::Style {
 pub fn toggle(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
         let mut style = ghost_muted(theme, status);
-        style.border = border(if on { ORANGE } else { HOVER }, 10.0);
+        style.border = border(if on { accent() } else { hover() }, 10.0);
         if on {
-            style.text_color = WHITE;
+            style.text_color = white();
         }
         style
     }
@@ -366,22 +434,26 @@ pub fn toggle(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
 pub fn text_box(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
     let mut style = editor(theme, status);
     style.border.radius = 12.0.into();
-    style.placeholder = FAINT;
+    style.placeholder = faint();
     style
 }
 
 /// Text that can be clicked, underlined in orange when the mouse is over it.
 pub fn link(_: &Theme, status: button::Status) -> button::Style {
     let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-    let line = if hovered { ORANGE } else { LINE };
-    button_style(None, if hovered { WHITE } else { LIGHT }, border(line, 9.0))
+    let line = if hovered { accent() } else { line() };
+    button_style(
+        None,
+        if hovered { white() } else { light() },
+        border(line, 9.0),
+    )
 }
 
 /// Thin scrollbars that only stand out while they are used.
 pub fn scrollbar(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
     let color = match status {
-        scrollable::Status::Active { .. } => LINE,
-        scrollable::Status::Hovered { .. } | scrollable::Status::Dragged { .. } => FAINT,
+        scrollable::Status::Active { .. } => line(),
+        scrollable::Status::Hovered { .. } | scrollable::Status::Dragged { .. } => faint(),
     };
     let rail = scrollable::Rail {
         background: None,

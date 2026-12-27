@@ -4,15 +4,18 @@ mod chat;
 mod dialog;
 mod guide;
 mod models;
+mod pista;
 mod sidebar;
 
 use crate::{
     app::{App, Message},
+    look,
+    store::Project,
     theme::{self, Icon},
 };
 use iced::{
     Center, Element, Fill,
-    widget::{button, center, container, row, rule, space, text, tooltip},
+    widget::{button, center, container, image, row, rule, space, text, tooltip},
 };
 
 impl App {
@@ -36,13 +39,25 @@ impl App {
                     .align_y(Center),
                 )
                 .padding([22, 34])
-                .style(theme::outlined(theme::PANEL, theme::ORANGE, 16.0)),
+                .style(theme::outlined(theme::panel(), theme::accent(), 16.0)),
             )
             .style(theme::filled(iced::Color::BLACK.scale_alpha(0.6), 0.0))
         });
-        iced::widget::stack![page]
+        // There is always something behind and above the page, so that it stays the same widget.
+        let background: Element<'_, Message> = match &self.background {
+            Some(picture) => image(picture.clone())
+                .content_fit(iced::ContentFit::Cover)
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            None => space().into(),
+        };
+        iced::widget::stack![background, page]
             .push(drop)
             .push(self.dialog.as_ref().map(|d| dialog::view(self, d)))
+            .push(pista::corner(self))
+            .width(Fill)
+            .height(Fill)
             .into()
     }
 }
@@ -66,6 +81,22 @@ fn icon_button<'a>(icon: Icon) -> button::Button<'a, Message> {
         .style(theme::ghost_muted)
 }
 
+/// The symbol of a project: a picture, or a letter of the icon font.
+fn project_symbol<'a>(app: &App, project: &Project, size: f32) -> Element<'a, Message> {
+    let picture = project.picture.as_ref().and_then(|p| app.pictures.get(p));
+    match picture {
+        Some(picture) => image(picture.clone())
+            .width(size + 4.0)
+            .height(size + 4.0)
+            .into(),
+        None => text(look::symbol(project.symbol.as_deref()))
+            .font(theme::ICONS)
+            .size(size)
+            .line_height(1.0)
+            .into(),
+    }
+}
+
 /// Shows an explanation while the mouse is over `content`.
 fn tip<'a>(content: impl Into<Element<'a, Message>>, words: String) -> Element<'a, Message> {
     tooltip(
@@ -82,7 +113,7 @@ fn tip<'a>(content: impl Into<Element<'a, Message>>, words: String) -> Element<'
 
 /// A small (i) that explains something when the mouse is over it.
 fn info<'a>(words: &str) -> Element<'a, Message> {
-    let icon = container(Icon::Info.size(13.0).color(theme::MUTED)).padding(4);
+    let icon = container(Icon::Info.size(13.0).color(theme::muted())).padding(4);
     tip(icon, words.to_owned())
 }
 

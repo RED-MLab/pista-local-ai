@@ -1,8 +1,14 @@
 //! The main area: messages, the input and the pickers below it.
 
-use super::{dialog::dropdown, icon_button, info, labelled, tip, tip_above};
+use super::{
+    dialog::dropdown,
+    icon_button, info, labelled,
+    pista::{self, hint},
+    project_symbol, tip, tip_above,
+};
 use crate::{
     app::{App, Message, Page, ToneChoice},
+    buddy::helper::Hint,
     catalog::{self, Shelf},
     chat::{INPUT, Job, MESSAGES, Models, Notice, Phase, Retry},
     files::{Attachment, Kind},
@@ -48,7 +54,11 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Page::Models | Page::Guide => space().into(),
         _ => centered(app, composer(app)),
     };
-    column![header(app), body, notice, composer]
+    let worker: Element<'_, Message> = match pista::worker(app) {
+        Some(worker) if !matches!(app.page, Page::Models | Page::Guide) => centered(app, worker),
+        _ => space().into(),
+    };
+    column![header(app), body, worker, notice, composer]
         .width(Fill)
         .height(Fill)
         .into()
@@ -79,17 +89,13 @@ pub fn mode_icon(mode: Mode) -> Icon {
     }
 }
 
-fn chip<'a>(icon: Icon, label: String) -> container::Container<'a, Message> {
-    container(
-        row![icon.size(12.0), text(label).size(12)]
-            .spacing(6)
-            .align_y(Center),
-    )
-    .padding([4, 10])
-    .style(|theme: &Theme| container::Style {
-        text_color: Some(theme::LIGHT),
-        ..theme::outlined(theme::PANEL, theme::LINE, 12.0)(theme)
-    })
+fn chip<'a>(icon: Element<'a, Message>, label: String) -> container::Container<'a, Message> {
+    container(row![icon, text(label).size(12)].spacing(6).align_y(Center))
+        .padding([4, 10])
+        .style(|theme: &Theme| container::Style {
+            text_color: Some(theme::light()),
+            ..theme::outlined(theme::panel(), theme::line(), 12.0)(theme)
+        })
 }
 
 /// The chat's name, its mode and its tone.
@@ -97,7 +103,7 @@ fn header(app: &App) -> Element<'_, Message> {
     let mut line = row![].spacing(8).align_y(Center);
     if app.settings.sidebar_hidden {
         line = line
-            .push(super::sidebar::toggle())
+            .push(super::sidebar::toggle(app))
             .push(icon_button(Icon::Plus).on_press(Message::NewChat));
     }
     let chat = match app.page {
@@ -111,13 +117,28 @@ fn header(app: &App) -> Element<'_, Message> {
             .wrapping(text::Wrapping::None);
         line = line.push(container(title).width(Fill).clip(true));
         if let Some(project) = chat.project.and_then(|g| app.project(g)) {
-            line = line.push(chip(Icon::Folder, shorten(&project.name, 18)));
+            line = line.push(chip(
+                project_symbol(app, project, 12.0),
+                shorten(&project.name, 18),
+            ));
         }
         line = line
-            .push(chip(mode_icon(chat.mode), chat.mode.to_string()))
-            .push(chip(Icon::Lock, chat.tone.to_string()));
+            .push(chip(
+                mode_icon(chat.mode).size(12.0).into(),
+                chat.mode.to_string(),
+            ))
+            .push(chip(Icon::Lock.size(12.0).into(), chat.tone.to_string()));
     }
-    let line = container(line).padding([0, 20]).center_y(51).width(Fill);
+    // The pista in the corner needs some room.
+    let right = if app.shown_settings().helper {
+        pista::CORNER
+    } else {
+        20.0
+    };
+    let line = container(line)
+        .padding(iced::padding::left(20).right(right))
+        .center_y(51)
+        .width(Fill);
     // The empty pages look calmer without a line.
     let below: Element<'_, Message> = match chat {
         Some(_) => rule::horizontal(1).style(theme::divider).into(),
@@ -140,16 +161,16 @@ fn welcome(app: &App) -> Element<'_, Message> {
     };
     let mark = container(mode_icon(mode).size(22.0))
         .center(52)
-        .style(theme::outlined(theme::SIDEBAR, theme::ORANGE, 16.0));
+        .style(theme::outlined(theme::sidebar(), theme::accent(), 16.0));
     let mut lines = column![
         mark,
         space().height(6),
         text(hello).size(32).font(theme::BOLD).center(),
         text("What can I help you with?")
             .size(16)
-            .color(theme::LIGHT)
+            .color(theme::light())
             .center(),
-        text(about).size(14).color(theme::MUTED).center(),
+        text(about).size(14).color(theme::muted()).center(),
     ]
     .spacing(12)
     .align_x(Center);
@@ -157,7 +178,7 @@ fn welcome(app: &App) -> Element<'_, Message> {
         lines = lines.push(
             container(
                 row![
-                    Icon::Folder.size(13.0),
+                    project_symbol(app, project, 13.0),
                     text(format!("In {}", shorten(&project.name, 30))).size(13),
                     icon_button(Icon::Close)
                         .width(22)
@@ -168,18 +189,21 @@ fn welcome(app: &App) -> Element<'_, Message> {
                 .align_y(Center),
             )
             .padding(iced::padding::all(4).left(12))
-            .style(theme::outlined(theme::PANEL, theme::LINE, 14.0)),
+            .style(theme::outlined(theme::panel(), theme::line(), 14.0)),
         );
     }
     if let Some(steps) = first_steps(app) {
         lines = lines.push(space().height(2)).push(steps);
     } else if app.input.text().trim().is_empty() {
         let ideas = row(ideas(mode).map(|(label, text_)| {
-            button(text(label).size(13))
-                .padding([8, 14])
-                .style(theme::link)
-                .on_press(Message::UseIdea(text_))
-                .into()
+            hint(
+                app,
+                button(text(label).size(13))
+                    .padding([8, 14])
+                    .style(theme::link)
+                    .on_press(Message::UseIdea(text_)),
+                Hint::new("idea"),
+            )
         }))
         .spacing(8);
         lines = lines.push(space().height(4)).push(ideas);
@@ -245,14 +269,14 @@ fn first_steps(app: &App) -> Option<Element<'_, Message>> {
         row![
             container(mark)
                 .center(26)
-                .style(theme::outlined(theme::BLACK, theme::LINE, 13.0)),
+                .style(theme::outlined(theme::black(), theme::line(), 13.0)),
             column![
                 text(title).size(14).font(theme::BOLD).color(if done {
-                    theme::MUTED
+                    theme::muted()
                 } else {
-                    theme::WHITE
+                    theme::white()
                 }),
-                text(help).size(12).color(theme::MUTED),
+                text(help).size(12).color(theme::muted()),
             ]
             .spacing(2)
             .width(Fill),
@@ -324,7 +348,7 @@ fn first_steps(app: &App) -> Option<Element<'_, Message>> {
         container(steps)
             .max_width(620)
             .padding(18)
-            .style(theme::outlined(theme::SIDEBAR, theme::LINE, 16.0))
+            .style(theme::outlined(theme::sidebar(), theme::line(), 16.0))
             .into(),
     )
 }
@@ -356,9 +380,9 @@ fn project(app: &App, id: Id) -> Element<'_, Message> {
         files = files.push(
             container(
                 row![
-                    Icon::File.size(14.0).color(theme::MUTED),
+                    Icon::File.size(14.0).color(theme::muted()),
                     container(text(shorten(&file.name, 60)).size(14)).width(Fill),
-                    text(pages(file.tokens)).size(12).color(theme::MUTED),
+                    text(pages(file.tokens)).size(12).color(theme::muted()),
                     icon_button(Icon::Trash)
                         .on_press_with(|| Message::RemoveProjectFile(file.clone())),
                 ]
@@ -366,7 +390,7 @@ fn project(app: &App, id: Id) -> Element<'_, Message> {
                 .align_y(Center),
             )
             .padding(iced::padding::all(5).left(14))
-            .style(theme::outlined(theme::SIDEBAR, theme::LINE, 10.0)),
+            .style(theme::outlined(theme::sidebar(), theme::line(), 10.0)),
         );
     }
     let tokens: usize = project.files.iter().map(|f| f.tokens).sum();
@@ -377,7 +401,7 @@ fn project(app: &App, id: Id) -> Element<'_, Message> {
                  app picks the parts that fit best.",
             )
             .size(12)
-            .color(theme::MUTED),
+            .color(theme::muted()),
         );
     }
     let add = labelled(
@@ -394,7 +418,17 @@ fn project(app: &App, id: Id) -> Element<'_, Message> {
     let chats: Vec<_> = app.chats_in(Some(id)).collect();
     let mut list = column![
         row![
-            Icon::Folder.size(22.0),
+            hint(
+                app,
+                tip(
+                    button(project_symbol(app, project, 24.0))
+                        .padding(8)
+                        .style(theme::outline)
+                        .on_press(Message::AskSymbol(id)),
+                    "Change the symbol".to_owned()
+                ),
+                Hint::new("symbol")
+            ),
             text(&project.name).size(24).font(theme::BOLD),
             space().width(Fill),
             labelled(Icon::Plus, "New chat")
@@ -408,7 +442,7 @@ fn project(app: &App, id: Id) -> Element<'_, Message> {
                 "Instructions",
                 "Every chat in this project follows them. They are saved while you type."
             ),
-            instructions
+            hint(app, instructions, Hint::new("instructions"))
         ]
         .spacing(8),
         column![
@@ -418,7 +452,7 @@ fn project(app: &App, id: Id) -> Element<'_, Message> {
                  files work. They stay on this computer."
             ),
             files,
-            add
+            hint(app, add, Hint::new("documents"))
         ]
         .spacing(8),
     ]
@@ -433,14 +467,14 @@ fn project(app: &App, id: Id) -> Element<'_, Message> {
         rows = rows.push(
             text("No chats yet. Write a message below to start one here.")
                 .size(13)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
     }
     for chat in chats {
         rows = rows.push(
             button(
                 row![
-                    mode_icon(chat.mode).size(14.0).color(theme::MUTED),
+                    mode_icon(chat.mode).size(14.0).color(theme::muted()),
                     container(
                         text(shorten(&chat.title, 80))
                             .size(14)
@@ -448,7 +482,7 @@ fn project(app: &App, id: Id) -> Element<'_, Message> {
                     )
                     .width(Fill)
                     .clip(true),
-                    text(chat.mode.to_string()).size(12).color(theme::MUTED),
+                    text(chat.mode.to_string()).size(12).color(theme::muted()),
                 ]
                 .spacing(12)
                 .align_y(Center),
@@ -523,7 +557,8 @@ fn messages(app: &App, id: Id) -> Element<'_, Message> {
             });
         }
     }
-    if let Some(job) = job.filter(|j| j.phase != Phase::Writing) {
+    // The pista above the input shows the same.
+    if let Some(job) = job.filter(|j| j.phase != Phase::Writing && !app.settings.worker) {
         list = list.push(progress(job));
     }
     let list = scroll(centered(
@@ -566,21 +601,31 @@ fn question<'a>(
             .wrapping(text::Wrapping::WordOrGlyph),
     )
     .padding([12, 18])
-    .style(theme::filled(theme::HOVER, 20.0));
+    .style(theme::filled(theme::hover(), 20.0));
     let mut content = column![].spacing(6).align_x(Right);
     for file in &message.attachments {
         content = content.push(attachment(app, file));
     }
     let buttons = row![
-        copy_button(&message.content, app.copied.as_deref()),
-        icon_button(Icon::Pencil).on_press_maybe(may_edit.then_some(Message::Edit(index))),
+        hint(
+            app,
+            copy_button(&message.content, app.copied.as_deref()),
+            Hint::new("copy")
+        ),
+        hint(
+            app,
+            icon_button(Icon::Pencil).on_press_maybe(may_edit.then_some(Message::Edit(index))),
+            Hint::new("edit")
+        ),
     ];
     let content = content.push(bubble).push(buttons);
+    let photo = app.photo().map(|p| image(p.clone()).width(32).height(32));
     // At most four fifths of the line, on the right.
     row![
         space().width(FillPortion(1)),
         right(content).width(FillPortion(4))
     ]
+    .push(photo.map(|p| container(p).padding(iced::padding::left(10).top(7))))
     .into()
 }
 
@@ -605,7 +650,7 @@ fn file_chip<'a>(kind: Kind, name: &str, remove: Option<Message>) -> Element<'a,
     });
     container(
         row![
-            icon.size(13.0).color(theme::MUTED),
+            icon.size(13.0).color(theme::muted()),
             text(shorten(name, 34)).size(13)
         ]
         .push(close)
@@ -614,7 +659,7 @@ fn file_chip<'a>(kind: Kind, name: &str, remove: Option<Message>) -> Element<'a,
         .height(24),
     )
     .padding([4, 12])
-    .style(theme::outlined(theme::PANEL, theme::LINE, 10.0))
+    .style(theme::outlined(theme::panel(), theme::line(), 10.0))
     .into()
 }
 
@@ -657,17 +702,17 @@ fn reply<'a>(
         .padding([5, 10])
         .style(theme::ghost_muted)
         .on_press(Message::ToggleThoughts(index));
-        column![head].push(open.then(|| {
+        column![hint(app, head, Hint::new("thoughts"))].push(open.then(|| {
             container(
                 text(thoughts.trim())
                     .size(14)
                     .line_height(1.5)
-                    .color(theme::MUTED)
+                    .color(theme::muted())
                     .wrapping(text::Wrapping::WordOrGlyph),
             )
             .width(Fill)
             .padding([12, 16])
-            .style(theme::outlined(theme::SIDEBAR, theme::LINE, 12.0))
+            .style(theme::outlined(theme::sidebar(), theme::line(), 12.0))
         }))
     });
     let mut facts = Vec::new();
@@ -678,10 +723,11 @@ fn reply<'a>(
     facts.extend(message.note.clone());
     facts.extend(message.read.clone());
     let again = last.then(|| {
-        tip_above(
+        let button = tip_above(
             icon_button(Icon::Again).on_press_maybe(app.job.is_none().then_some(Message::Again)),
             "Answer again",
-        )
+        );
+        hint(app, button, Hint::new("again"))
     });
     let read = message.read.is_some().then(|| {
         info(
@@ -690,9 +736,11 @@ fn reply<'a>(
              about one part at a time.",
         )
     });
-    let footer = row![copy_button(&message.content, viewer.copied)]
+    let facts = text(facts.join("  ·  ")).size(12).color(theme::muted());
+    let copy = copy_button(&message.content, viewer.copied);
+    let footer = row![hint(app, copy, Hint::new("copy"))]
         .push(again)
-        .push(text(facts.join("  ·  ")).size(12).color(theme::MUTED))
+        .push(hint(app, facts, Hint::new("speed")))
         .push(read)
         .spacing(6)
         .align_y(Center);
@@ -716,7 +764,7 @@ fn thoughts_so_far(message: &store::Message) -> Option<Element<'_, Message>> {
         text(shorten(&thoughts[start..], 280))
             .size(13)
             .line_height(1.5)
-            .color(theme::FAINT)
+            .color(theme::muted())
             .wrapping(text::Wrapping::WordOrGlyph)
             .into(),
     )
@@ -747,7 +795,7 @@ fn progress(job: &Job) -> Element<'_, Message> {
     } else {
         format!("{what}…")
     };
-    text(label).size(14).color(theme::MUTED).into()
+    text(label).size(14).color(theme::muted()).into()
 }
 
 /// Text with formatting, for the guide.
@@ -763,14 +811,14 @@ fn markdown_settings(size: u32) -> markdown::Settings {
     let style = markdown::Style {
         font: theme::UI,
         inline_code_highlight: markdown::Highlight {
-            background: theme::HOVER.into(),
+            background: theme::hover().into(),
             border: iced::border::rounded(5),
         },
         inline_code_padding: iced::padding::horizontal(2).vertical(1),
-        inline_code_color: theme::WHITE,
+        inline_code_color: theme::white(),
         inline_code_font: theme::MONO,
         code_block_font: theme::MONO,
-        link_color: theme::WHITE,
+        link_color: theme::white(),
     };
     markdown::Settings {
         h1_size: 26.0.into(),
@@ -827,7 +875,7 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
     ) -> Element<'a, Message> {
         let language = language.filter(|l| !l.is_empty()).unwrap_or("code");
         let header = row![
-            text(language).size(12).color(theme::MUTED),
+            text(language).size(12).color(theme::muted()),
             space().width(Fill),
             copy_button(code, self.copied),
         ]
@@ -855,7 +903,7 @@ impl<'a> markdown::Viewer<'a, Message> for Viewer<'a> {
             body
         ])
         .width(Fill)
-        .style(theme::outlined(theme::SIDEBAR, theme::LINE, 12.0))
+        .style(theme::outlined(theme::sidebar(), theme::line(), 12.0))
         .into()
     }
 }
@@ -883,20 +931,20 @@ fn setup_card(setup: &Setup) -> Element<'_, Message> {
             text(format!("{}…", setup.step)).size(14).font(theme::BOLD),
             space().width(Fill),
         ]
-        .push(percent.map(|p| text(p).size(13).color(theme::LIGHT))),
+        .push(percent.map(|p| text(p).size(13).color(theme::light()))),
         progress_bar(0.0..=1.0, setup.progress.unwrap_or(0.0))
             .girth(6)
             .style(theme::progress),
         text("This is the official Ollama from ollama.com. It can take a few minutes.")
             .size(12)
-            .color(theme::MUTED),
+            .color(theme::muted()),
     ]
     .spacing(8);
     container(
         container(words)
             .padding(16)
             .width(Fill)
-            .style(theme::outlined(theme::PANEL, theme::LINE, 14.0)),
+            .style(theme::outlined(theme::panel(), theme::line(), 14.0)),
     )
     .padding(iced::padding::bottom(10))
     .into()
@@ -953,13 +1001,13 @@ fn notice_card<'a>(notice: &'a Notice, copied: Option<&str>) -> Element<'a, Mess
             .align_y(Center),
         )
         .padding(iced::padding::vertical(3).left(12).right(4))
-        .style(theme::outlined(theme::BLACK, theme::LINE, 8.0))
+        .style(theme::outlined(theme::black(), theme::line(), 8.0))
     });
     let words = column![
         text(&notice.failure.title).size(14).font(theme::BOLD),
         text(&notice.failure.help)
             .size(13)
-            .color(theme::LIGHT)
+            .color(theme::light())
             .wrapping(text::Wrapping::WordOrGlyph),
     ]
     .push(command)
@@ -967,15 +1015,15 @@ fn notice_card<'a>(notice: &'a Notice, copied: Option<&str>) -> Element<'a, Mess
     .width(Fill);
     container(
         container(
-            row![Icon::Warning.size(18.0).color(theme::RED), words, buttons]
+            row![Icon::Warning.size(18.0).color(theme::red()), words, buttons]
                 .spacing(14)
                 .align_y(Center),
         )
         .padding(iced::padding::all(12).left(16))
         .width(Fill)
         .style(theme::outlined(
-            theme::PANEL,
-            theme::RED.scale_alpha(0.5),
+            theme::panel(),
+            theme::red().scale_alpha(0.5),
             14.0,
         )),
     )
@@ -1025,6 +1073,11 @@ fn composer(app: &App) -> Element<'_, Message> {
         let ready = something && !app.is_starting() && app.reading == 0;
         round(Icon::ArrowUp).on_press_maybe(ready.then_some(Message::Send))
     };
+    let action = hint(
+        app,
+        action,
+        Hint::new(if app.job.is_some() { "stop" } else { "send" }),
+    );
     let action = container(action)
         .align_x(Right)
         .align_bottom(Fill)
@@ -1046,14 +1099,15 @@ fn composer(app: &App) -> Element<'_, Message> {
     } else {
         clip.into()
     };
+    let clip = hint(app, clip, Hint::new("attach"));
     let attach = container(clip).align_bottom(Fill).padding(10);
 
     let editing = app.editing.map(|_| {
         row![
-            Icon::Pencil.size(12.0).color(theme::MUTED),
+            Icon::Pencil.size(12.0).color(theme::muted()),
             text("Sending replaces your old message and everything after it.")
                 .size(12)
-                .color(theme::MUTED),
+                .color(theme::muted()),
             button(text("Cancel").size(12))
                 .padding([3, 9])
                 .style(theme::link)
@@ -1065,7 +1119,7 @@ fn composer(app: &App) -> Element<'_, Message> {
     column![]
         .push(editing)
         .push(new_files(app))
-        .push(stack![input, attach, action])
+        .push(stack![hint(app, input, Hint::new("input")), attach, action])
         .push(pickers(app))
         .push(suggestions(app))
         .spacing(8)
@@ -1105,7 +1159,7 @@ fn new_files(app: &App) -> Option<Element<'_, Message>> {
     let reading = (app.reading > 0).then(|| {
         text("Reading the file…")
             .size(13)
-            .color(theme::MUTED)
+            .color(theme::muted())
             .into()
     });
     Some(
@@ -1145,7 +1199,10 @@ fn pickers(app: &App) -> Element<'_, Message> {
         (None, Models::Ready(models)) => {
             // Models that suit the mode come first.
             let models = catalog::best_first(models, mode);
+            // In a narrow window the long name gives way, not the other menus.
+            let width = if app.is_narrow() { Fill } else { Shrink };
             dropdown(models, app.model().cloned(), Message::PickModel)
+                .width(width)
                 .style(theme::picker)
                 .placeholder("Choose a model")
                 .on_open(Message::FindModels)
@@ -1180,7 +1237,7 @@ fn pickers(app: &App) -> Element<'_, Message> {
     };
 
     let think = app.model().filter(|m| app.thinks(&m.name)).map(|_| {
-        tip(
+        let button = tip(
             button(
                 row![Icon::Brain.size(13.0), text("Think").size(13)]
                     .spacing(7)
@@ -1192,14 +1249,39 @@ fn pickers(app: &App) -> Element<'_, Message> {
             "The model thinks before it answers. Better for maths and hard questions, but much \
              slower."
                 .to_owned(),
-        )
+        );
+        hint(app, button, Hint::new("think"))
     });
+    let modes = dropdown(Mode::ALL.to_vec(), Some(mode), Message::PickMode).style(theme::picker);
+    let about_model = match (&app.models, app.model(), app.room()) {
+        (Models::Ready(models), ..) if models.is_empty() => Hint::new("no_model"),
+        // It also tells how well this one runs here.
+        (_, Some(model), Some(room)) => {
+            let needs = catalog::memory_needed(model.size, app.client.context);
+            let name = short_name(&model.name);
+            Hint::with(
+                "model_menu",
+                format!(
+                    "{name} needs {} of memory. {}",
+                    bytes(needs),
+                    room.fit(needs).explain()
+                ),
+            )
+        }
+        (Models::Offline, ..) => Hint::new("offline"),
+        _ => Hint::new("model_menu"),
+    };
+    let locked = matches!(app.page, Page::Chat(_));
     row![
-        model,
+        hint(app, model, about_model),
         think,
-        space().width(Fill),
-        dropdown(Mode::ALL.to_vec(), Some(mode), Message::PickMode).style(theme::picker),
-        tone,
+        (!app.is_narrow()).then(|| space().width(Fill)),
+        hint(app, modes, Hint::new("mode")),
+        hint(
+            app,
+            tone,
+            Hint::new(if locked { "tone_locked" } else { "tone" })
+        ),
     ]
     .spacing(8)
     .align_y(Center)
@@ -1226,7 +1308,7 @@ fn suggestions(app: &App) -> Option<Element<'_, Message>> {
         );
     } else {
         let label = format!("Good for {mode}:");
-        line = line.push(text(label).size(12).color(theme::MUTED));
+        line = line.push(text(label).size(12).color(theme::muted()));
         for model in found {
             let pick = Message::PickModel(model.clone());
             line = line.push(
@@ -1255,8 +1337,8 @@ fn fixed_with<'a>(icon: Option<Icon>, label: String) -> container::Container<'a,
     )
     .padding([7, 12])
     .style(|theme: &Theme| container::Style {
-        text_color: Some(theme::MUTED),
-        ..theme::outlined(theme::BLACK, theme::HOVER, 10.0)(theme)
+        text_color: Some(theme::muted()),
+        ..theme::outlined(theme::black(), theme::hover(), 10.0)(theme)
     })
 }
 

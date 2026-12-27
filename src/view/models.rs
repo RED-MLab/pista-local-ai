@@ -1,8 +1,9 @@
 //! The Models page: this computer, downloads, installed models and what to install.
 
-use super::{chat::mode_icon, icon_button, info, labelled};
+use super::{chat::mode_icon, icon_button, info, labelled, pista::hint};
 use crate::{
     app::{App, Message},
+    buddy::helper::Hint,
     catalog::{self, Choice, FAMILIES, Family, Pick, Shelf, Size},
     chat::Models,
     downloads::Download,
@@ -80,7 +81,7 @@ fn card<'a>(content: impl Into<Element<'a, Message>>) -> container::Container<'a
     container(content)
         .width(Fill)
         .padding(16)
-        .style(theme::outlined(theme::SIDEBAR, theme::LINE, 14.0))
+        .style(theme::outlined(theme::sidebar(), theme::line(), 14.0))
 }
 
 /// What was found in the computer, with boxes to correct it.
@@ -88,13 +89,13 @@ fn this_computer(app: &App) -> Element<'_, Message> {
     let tile = |icon: Icon, name: &'static str, value: String, detail: String| {
         column![
             row![
-                icon.size(13.0).color(theme::MUTED),
-                small(name).color(theme::MUTED)
+                icon.size(13.0).color(theme::muted()),
+                small(name).color(theme::muted())
             ]
             .spacing(7)
             .align_y(Center),
             text(value).size(14).font(theme::BOLD),
-            small(detail).color(theme::MUTED),
+            small(detail).color(theme::muted()),
         ]
         .spacing(4)
         .width(Fill)
@@ -154,13 +155,22 @@ fn this_computer(app: &App) -> Element<'_, Message> {
              are made for these numbers.",
         ),
         space().width(Fill),
-        button(small("Not right?"))
-            .padding([4, 10])
-            .style(theme::link)
-            .on_press(Message::EditHardware),
+        hint(
+            app,
+            button(small("Not right?"))
+                .padding([4, 10])
+                .style(theme::link)
+                .on_press(Message::EditHardware),
+            Hint::new("not_right")
+        ),
     ]
     .spacing(6)
     .align_y(Center);
+    let ram = hint(app, ram, Hint::new("ram"));
+    let about_graphics = if own { "graphics" } else { "shared_graphics" };
+    let graphics = hint(app, graphics, Hint::new(about_graphics));
+    let processor = hint(app, processor, Hint::new("processor"));
+    let disk = hint(app, disk, Hint::new("disk"));
     let mut content = column![row![ram, graphics, processor, disk].spacing(16)].spacing(16);
     if let Some((ram, vram)) = &app.hardware {
         let field = |hint, value, message: fn(String) -> Message| {
@@ -180,7 +190,7 @@ fn this_computer(app: &App) -> Element<'_, Message> {
                     "Type the numbers in GB. Your system's settings show them under About. Empty \
                      boxes use what the app found."
                 })
-                .color(theme::MUTED),
+                .color(theme::muted()),
                 row![
                     field("RAM, like 16", ram, Message::HardwareRam),
                     field("Graphics memory, like 8, or 0", vram, Message::HardwareVram),
@@ -219,12 +229,12 @@ fn downloading(download: &Download) -> Element<'_, Message> {
         row![
             text(short_name(&download.tag)).size(14).font(theme::BOLD),
             space().width(Fill),
-            text(download.percent()).size(13).color(theme::LIGHT),
+            text(download.percent()).size(13).color(theme::light()),
         ],
         progress_bar(0.0..=1.0, download.progress())
             .girth(6)
             .style(theme::progress),
-        small(facts.join("  ·  ")).color(theme::MUTED),
+        small(facts.join("  ·  ")).color(theme::muted()),
     ]
     .spacing(8)
     .width(Fill);
@@ -236,7 +246,7 @@ fn downloading(download: &Download) -> Element<'_, Message> {
 }
 
 fn installed(app: &App) -> Column<'_, Message> {
-    let hint = |label| column![text(label).size(13).color(theme::MUTED)];
+    let hint = |label| column![text(label).size(13).color(theme::muted())];
     match &app.models {
         _ if app.setup.is_some() => hint("Ollama is being installed…"),
         Models::Unknown | Models::Starting => hint("Starting Ollama…"),
@@ -251,7 +261,7 @@ fn installed(app: &App) -> Column<'_, Message> {
                          sudo systemctl enable --now ollama",
             )
             .size(13)
-            .color(theme::MUTED)
+            .color(theme::muted())
         })),
         Models::Ready(models) => Column::with_children(models.iter().map(|m| on_disk(app, m))),
     }
@@ -274,23 +284,24 @@ fn on_disk<'a>(app: &'a App, model: &'a Model) -> Element<'a, Message> {
     let delete = icon_button(Icon::Trash).on_press_maybe(
         (!app.is_busy_with(&model.name)).then(|| Message::AskDeleteModel(model.clone())),
     );
+    let delete = hint(app, delete, Hint::new("delete_model"));
     let sees = app.sees(&model.name);
     card(
         row![
             mode_icon(catalog::category(&model.name))
                 .size(16.0)
-                .color(theme::MUTED),
+                .color(theme::muted()),
             column![
                 row![text(short_name(&model.name)).size(14).font(theme::BOLD)]
-                    .push(sees.then(|| Icon::Image.size(12.0).color(theme::MUTED)))
+                    .push(sees.then(|| Icon::Image.size(12.0).color(theme::muted())))
                     .spacing(8)
                     .align_y(Center),
-                small(facts).color(theme::MUTED),
+                small(facts).color(theme::muted()),
             ]
             .spacing(4)
             .width(Fill),
         ]
-        .push(app.room().map(|room| badge(room.fit(needs))))
+        .push(app.room().map(|room| badge(app, room.fit(needs))))
         .push(delete)
         .spacing(14)
         .align_y(Center),
@@ -299,13 +310,14 @@ fn on_disk<'a>(app: &'a App, model: &'a Model) -> Element<'a, Message> {
     .into()
 }
 
-fn badge<'a>(fit: Fit) -> Element<'a, Message> {
-    super::tip(
+fn badge<'a>(app: &App, fit: Fit) -> Element<'a, Message> {
+    let badge = super::tip(
         container(small(fit.label()))
             .padding([2, 8])
             .style(theme::badge(fit)),
         fit.explain(),
-    )
+    );
+    hint(app, badge, Hint::fit(fit, fit.explain()))
 }
 
 fn get_models(app: &App) -> Column<'_, Message> {
@@ -317,14 +329,15 @@ fn get_models(app: &App) -> Column<'_, Message> {
     .size(14)
     .padding([10, 14])
     .style(theme::input);
+    let all = super::tip(
+        labelled(Icon::Link, "All models")
+            .style(theme::outline)
+            .on_press(Message::OpenLink(LIBRARY.to_owned())),
+        "Opens ollama.com. Copy the name of a model and type it here.".to_owned(),
+    );
     let line = row![
-        search,
-        super::tip(
-            labelled(Icon::Link, "All models")
-                .style(theme::outline)
-                .on_press(Message::OpenLink(LIBRARY.to_owned())),
-            "Opens ollama.com. Copy the name of a model and type it here.".to_owned(),
-        ),
+        hint(app, search, Hint::new("model_search")),
+        hint(app, all, Hint::new("all_models")),
     ]
     .spacing(8)
     .align_y(Center);
@@ -334,15 +347,21 @@ fn get_models(app: &App) -> Column<'_, Message> {
     }
 
     let tabs = row(Shelf::ALL.map(|shelf| {
-        button(
+        let tab = button(
             row![shelf_icon(shelf).size(13.0), text(shelf.label()).size(14)]
                 .spacing(8)
                 .align_y(Center),
         )
         .padding([8, 14])
         .style(theme::sidebar_row(app.shelf == shelf))
-        .on_press(Message::ShowModels(shelf))
-        .into()
+        .on_press(Message::ShowModels(shelf));
+        let about = match shelf {
+            Shelf::Chat => "shelf_chat",
+            Shelf::Code => "shelf_code",
+            Shelf::Education => "shelf_education",
+            Shelf::Vision => "shelf_vision",
+        };
+        hint(app, tab, Hint::new(about))
     }))
     .push(info(match app.shelf {
         Shelf::Chat => "For questions, writing, ideas and translations.",
@@ -368,7 +387,7 @@ fn get_models(app: &App) -> Column<'_, Message> {
                          still work.",
                     )
                     .size(13)
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
                 );
             } else {
                 let picks = picks.into_iter().map(|p| pick_card(app, p, room));
@@ -379,7 +398,7 @@ fn get_models(app: &App) -> Column<'_, Message> {
             list = list.push(
                 text("Type in your RAM above, then the app can recommend models.")
                     .size(13)
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             );
         }
     }
@@ -438,7 +457,7 @@ fn found<'a>(app: &'a App, words: &str, mut list: Column<'a, Message>) -> Column
                         "Looks for exactly this name in Ollama's library. The app can't know its \
                          size before, so check it on the website first."
                     )
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
                 ]
                 .spacing(4)
                 .width(Fill),
@@ -453,7 +472,7 @@ fn found<'a>(app: &'a App, words: &str, mut list: Column<'a, Message>) -> Column
         list = list.push(
             text("Nothing found. Try a shorter word.")
                 .size(13)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
     }
     list
@@ -478,30 +497,30 @@ fn pick_card<'a>(app: &'a App, pick: Pick, room: Room) -> Element<'a, Message> {
     } = pick;
     let fit = room.fit(choice.memory(app.client.context));
     let words = column![
-        small(title).color(theme::MUTED),
+        small(title).color(theme::muted()),
         row![
             text(format!("{} {}", family.name, size.size))
                 .size(16)
                 .font(theme::BOLD),
-            badge(fit),
+            badge(app, fit),
         ]
         .spacing(8)
         .align_y(Center),
-        text(&family.about).size(13).color(theme::LIGHT),
+        text(&family.about).size(13).color(theme::light()),
         space().height(2),
         row![
             install_button(app, size, choice),
-            small(format!("{} download", bytes(choice.bytes()))).color(theme::MUTED),
+            small(format!("{} download", bytes(choice.bytes()))).color(theme::muted()),
         ]
         .spacing(10)
         .align_y(Center),
     ]
     .spacing(7);
-    container(words)
+    let card = container(words)
         .width(Fill)
         .padding(16)
-        .style(theme::outlined(theme::SIDEBAR, theme::ORANGE, 14.0))
-        .into()
+        .style(theme::outlined(theme::sidebar(), theme::accent(), 14.0));
+    hint(app, card, Hint::new("pick"))
 }
 
 fn install_button<'a>(app: &'a App, size: &Size, choice: &'a Choice) -> Element<'a, Message> {
@@ -513,15 +532,16 @@ fn install_button<'a>(app: &'a App, size: &Size, choice: &'a Choice) -> Element<
     };
     let ready =
         matches!(app.models, Models::Ready(_)) && !installed && app.download(&choice.tag).is_none();
-    button(
+    let button = button(
         row![icon.size(12.0), text(label).size(13)]
             .spacing(7)
             .align_y(Center),
     )
     .padding([6, 12])
     .style(theme::outline)
-    .on_press_maybe(ready.then(|| Message::Install(choice.tag.clone())))
-    .into()
+    .on_press_maybe(ready.then(|| Message::Install(choice.tag.clone())));
+    let about = if installed { "installed" } else { "install" };
+    hint(app, button, Hint::new(about))
 }
 
 /// How well the version runs that suits this computer best.
@@ -552,24 +572,24 @@ fn family_card<'a>(app: &'a App, family: &'static Family) -> Element<'a, Message
     };
     let head = button(
         row![
-            arrow.size(14.0).color(theme::MUTED),
+            arrow.size(14.0).color(theme::muted()),
             column![
                 row![text(&family.name).size(14).font(theme::BOLD)]
-                    .push(sees.then(|| Icon::Image.size(12.0).color(theme::MUTED)))
+                    .push(sees.then(|| Icon::Image.size(12.0).color(theme::muted())))
                     .push(
                         family
                             .thinks
-                            .then(|| Icon::Brain.size(12.0).color(theme::MUTED))
+                            .then(|| Icon::Brain.size(12.0).color(theme::muted()))
                     )
-                    .push(small(sizes.join("  ")).color(theme::MUTED))
+                    .push(small(sizes.join("  ")).color(theme::muted()))
                     .spacing(8)
                     .align_y(Center),
-                text(&family.about).size(13).color(theme::MUTED),
+                text(&family.about).size(13).color(theme::muted()),
             ]
             .spacing(3)
             .width(Fill),
         ]
-        .push(best.map(badge))
+        .push(best.map(|fit| badge(app, fit)))
         .spacing(12)
         .align_y(Center),
     )
@@ -590,7 +610,7 @@ fn family_card<'a>(app: &'a App, family: &'static Family) -> Element<'a, Message
     }
     container(content)
         .width(Fill)
-        .style(theme::outlined(theme::SIDEBAR, theme::LINE, 14.0))
+        .style(theme::outlined(theme::sidebar(), theme::line(), 14.0))
         .into()
 }
 
@@ -598,22 +618,26 @@ fn version<'a>(app: &'a App, size: &'a Size, choice: &'a Choice) -> Element<'a, 
     let needs = choice.memory(app.client.context);
     row![
         text(&size.size).size(14).font(theme::BOLD).width(52),
-        row![
-            small(&choice.quant),
-            // One explanation for each kind of file is enough.
-            info(quant_help(&choice.quant)),
-        ]
-        .spacing(2)
-        .align_y(Center)
-        .width(96),
+        hint(
+            app,
+            row![
+                small(&choice.quant),
+                // One explanation for each kind of file is enough.
+                info(quant_help(&choice.quant)),
+            ]
+            .spacing(2)
+            .align_y(Center)
+            .width(96),
+            Hint::quant(&choice.quant)
+        ),
         small(format!("{} download", bytes(choice.bytes())))
-            .color(theme::MUTED)
+            .color(theme::muted())
             .width(120),
         small(format!("{} of memory", bytes(needs)))
-            .color(theme::MUTED)
+            .color(theme::muted())
             .width(Fill),
     ]
-    .push(app.room().map(|room| badge(room.fit(needs))))
+    .push(app.room().map(|room| badge(app, room.fit(needs))))
     .push(container(install_button(app, size, choice)).width(104))
     .spacing(10)
     .align_y(Center)
