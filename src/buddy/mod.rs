@@ -5,3 +5,4 @@ pub mod draw;
 pub mod helper;
 pub mod mood;
 pub mod voice;
+pub mod worker;

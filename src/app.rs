@@ -5,6 +5,7 @@ use crate::{
         helper::{self, Facts, Helper, Hint},
         mood::Mood,
         voice::Volume,
+        worker::Worker,
     },
     catalog::Shelf,
     chat::{Conversation, INPUT, Job, MESSAGES, Models, Notice, Pending, Phase, Retry},
@@ -161,7 +162,8 @@ pub enum Message {
     SettingsTab(Tab),
     SettingsAbout(text_editor::Action),
     SettingsLook(Look),
-    SettingsWorker(bool),
+    /// `None` switches it off.
+    SettingsWorker(Option<Worker>),
     SettingsHelper(bool),
     SettingsVolume(Volume),
     PickPicture(PictureFor),
@@ -747,7 +749,10 @@ impl App {
             }
             Message::SettingsAbout(action) => self.about.perform(action),
             Message::SettingsLook(look) => self.edit_settings(|s| s.look = look),
-            Message::SettingsWorker(on) => self.edit_settings(|s| s.worker = on),
+            Message::SettingsWorker(figure) => self.edit_settings(|s| {
+                s.worker = figure.is_some();
+                s.figure = figure.unwrap_or(s.figure);
+            }),
             Message::SettingsHelper(on) => {
                 self.edit_settings(|s| s.helper = on);
                 if on {

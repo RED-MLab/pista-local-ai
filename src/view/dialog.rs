@@ -1,17 +1,21 @@
 //! Dialogs that cover the page: delete, settings and symbols.
 
-use super::{icon_button, info, labelled, pista::hint, tip};
+use super::{
+    icon_button, info, labelled,
+    pista::{hint, ink},
+    tip,
+};
 use crate::{
     app::{
         App, Context, Dialog, EditSettings, Item, Message, Minutes, PictureFor, SETTINGS_NAME, Tab,
     },
-    buddy::{helper::Hint, mood::Mood, voice::Volume},
+    buddy::{helper::Hint, mood::Mood, voice::Volume, worker::Worker},
     look::{self, Background, Look},
     ollama::{Model, bytes, short_name},
     prompt::{Mode, Tone, shorten},
-    store::{Creativity, Id, Width},
+    store::{Creativity, Id, Settings, Width},
     theme::{self, Icon},
-    widget::{pista, smooth},
+    widget::{figure, pista, smooth},
 };
 use iced::{
     Center, Color, Element, Fill, Shrink,
@@ -544,13 +548,10 @@ fn buddies<'a>(app: &'a App, edit: &'a EditSettings) -> Column<'a, Message> {
         field(
             app,
             "set_buddies",
-            "Pista above the message box",
-            "Shows what the model is doing: loading, reading, thinking, calculating, writing code \
-             and more.",
-            line(
-                Mood::Thinking,
-                switch(settings.worker, Message::SettingsWorker)
-            ),
+            "Worker next to the send button",
+            "Shows in its think bubble what the model is doing: loading, reading, thinking, \
+             calculating, writing code and more.",
+            workers(settings),
         ),
     ];
     if settings.helper {
@@ -563,6 +564,38 @@ fn buddies<'a>(app: &'a App, edit: &'a EditSettings) -> Column<'a, Message> {
         ));
     }
     all
+}
+
+/// All workers to choose from. They show what they do, and the last button sends them home.
+fn workers<'a>(settings: &Settings) -> Column<'a, Message> {
+    let moods = [
+        Mood::Thinking,
+        Mood::Counting,
+        Mood::Coding,
+        Mood::Idea,
+        Mood::Planning,
+        Mood::Writing,
+    ];
+    let cards = Worker::ALL.into_iter().zip(moods).map(|(worker, mood)| {
+        button(
+            column![
+                figure(worker, mood, ink(), 72.0),
+                text(worker.to_string()).size(12).center().width(Fill),
+            ]
+            .align_x(Center),
+        )
+        .width(Fill)
+        .padding([6, 4])
+        .style(theme::choice(settings.worker && settings.figure == worker))
+        .on_press(Message::SettingsWorker(Some(worker)))
+        .into()
+    });
+    grid(3, cards).push(
+        button(text("No worker").size(13).center())
+            .padding([8, 14])
+            .style(theme::choice(!settings.worker))
+            .on_press(Message::SettingsWorker(None)),
+    )
 }
 
 fn answers<'a>(app: &'a App, edit: &'a EditSettings) -> Column<'a, Message> {

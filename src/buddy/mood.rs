@@ -68,7 +68,7 @@ impl Mood {
     ];
 
     /// Things to do while nothing happens, and how many seconds each takes.
-    pub const PASTIMES: [(Mood, f32); 8] = [
+    pub const PASTIMES: [(Mood, f32); 7] = [
         (Mood::LookAround, 4.0),
         (Mood::Dance, 5.0),
         (Mood::Juggle, 5.5),
@@ -76,7 +76,6 @@ impl Mood {
         (Mood::Stretch, 3.0),
         (Mood::Hide, 4.0),
         (Mood::Wave, 2.5),
-        (Mood::Reading, 6.0),
     ];
 
     /// Whether it belongs to a model that thinks.

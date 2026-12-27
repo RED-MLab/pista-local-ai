@@ -7,11 +7,12 @@ use crate::{
         helper::{Event, Hint},
         mood::Mood,
         voice::Volume,
+        worker::Ink,
     },
     chat::{Job, Phase},
     ollama::short_name,
     theme::{self, Icon},
-    widget::pista,
+    widget::{figure, pista},
 };
 use iced::{
     Center, Element, Fill,
@@ -158,21 +159,32 @@ pub fn worker(app: &App) -> Option<Element<'_, Message>> {
         _ => return None,
     };
     let (what, time) = words;
-    let words = row![text(what).size(14).color(theme::light())]
-        .push(time.map(|t| text(t).size(13).color(theme::muted())))
-        .spacing(9)
-        .align_y(Center);
+    let words = row![text(what).size(12).color(theme::muted())]
+        .push(time.map(|t| text(t).size(12).color(theme::faint())))
+        .spacing(6);
+    // It stands on the message box, a little left of the send button.
     Some(
         row![
-            pista(mood, 76.0),
-            container(words).padding([7, 13]).style(theme::outlined(
-                theme::panel(),
-                theme::line(),
-                14.0
-            )),
+            space().width(Fill),
+            container(words).padding(iced::padding::bottom(12)),
+            figure(app.settings.figure, mood, ink(), 66.0),
         ]
-        .spacing(4)
-        .align_y(Center)
+        .spacing(2)
+        .align_y(iced::Bottom)
+        .padding(iced::padding::right(46))
         .into(),
     )
+}
+
+/// The colours of the think bubble in the current theme.
+pub fn ink() -> Ink {
+    let rgb = |color: iced::Color| {
+        let [r, g, b, _] = color.into_rgba8();
+        u32::from_be_bytes([0, r, g, b])
+    };
+    Ink {
+        paper: rgb(theme::panel()),
+        edge: rgb(theme::muted()),
+        sign: rgb(theme::accent()),
+    }
 }

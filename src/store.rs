@@ -13,7 +13,7 @@
 //! Only the chat that is open has its messages in memory.
 
 use crate::{
-    buddy::voice::Volume,
+    buddy::{voice::Volume, worker::Worker},
     files::{Attachment, Contents},
     look::Look,
     prompt::{Mode, Tone},
@@ -54,8 +54,9 @@ pub struct Settings {
     /// Whether models that can reason do it before they answer.
     pub think: bool,
     pub look: Look,
-    /// Whether a pista above the input shows what the model is doing.
+    /// Whether a small figure next to the send button shows what the model is doing, and which one.
     pub worker: bool,
+    pub figure: Worker,
     /// Whether a pista in the corner explains things, and how loud.
     pub helper: bool,
     pub volume: Volume,
@@ -144,6 +145,7 @@ impl Default for Settings {
             think: false,
             look: Look::default(),
             worker: true,
+            figure: Worker::default(),
             helper: true,
             volume: Volume::default(),
             met: false,

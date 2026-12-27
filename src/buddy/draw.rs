@@ -163,7 +163,7 @@ impl Pose {
     }
 }
 
-struct Pen {
+pub(super) struct Pen {
     pixels: Pixmap,
 }
 
@@ -199,7 +199,7 @@ fn gradient(from: (f32, f32), to: (f32, f32), colors: [u32; 3]) -> Shader<'stati
 }
 
 /// Reads a path as it is written in SVG files. Only `M`, `L`, `Q`, `C` and `Z` are known.
-fn path(text: &str) -> Path {
+pub(super) fn path(text: &str) -> Path {
     let mut builder = PathBuilder::new();
     let mut rest = text.trim();
     while let Some(command) = rest.chars().next() {
@@ -241,7 +241,7 @@ fn path(text: &str) -> Path {
     })
 }
 
-fn oval(x: f32, y: f32, rx: f32, ry: f32) -> Path {
+pub(super) fn oval(x: f32, y: f32, rx: f32, ry: f32) -> Path {
     let rect = tiny_skia::Rect::from_ltrb(x - rx, y - ry, x + rx, y + ry);
     let mut builder = PathBuilder::new();
     match rect {
@@ -251,7 +251,7 @@ fn oval(x: f32, y: f32, rx: f32, ry: f32) -> Path {
     builder.finish().expect("an oval is a path")
 }
 
-fn boxed(x: f32, y: f32, width: f32, height: f32, r: f32) -> Path {
+pub(super) fn boxed(x: f32, y: f32, width: f32, height: f32, r: f32) -> Path {
     let (a, b) = (x + width, y + height);
     path(&format!(
         "M{0},{y} L{1},{y} Q{a},{y} {a},{2} L{a},{3} Q{a},{b} {1},{b} L{0},{b} Q{x},{b} {x},{3} \
@@ -264,11 +264,27 @@ fn boxed(x: f32, y: f32, width: f32, height: f32, r: f32) -> Path {
 }
 
 impl Pen {
-    fn fill(&mut self, path: &Path, rgb: u32, at: Transform) {
+    pub(super) fn new(pixels: Pixmap) -> Self {
+        Pen { pixels }
+    }
+
+    /// The picture with straight (not premultiplied) colours.
+    pub(super) fn finish(self) -> Vec<u8> {
+        self.pixels
+            .pixels()
+            .iter()
+            .flat_map(|p| {
+                let c = p.demultiply();
+                [c.red(), c.green(), c.blue(), c.alpha()]
+            })
+            .collect()
+    }
+
+    pub(super) fn fill(&mut self, path: &Path, rgb: u32, at: Transform) {
         self.fill_with(path, Shader::SolidColor(color(rgb, 1.0)), at);
     }
 
-    fn faint(&mut self, path: &Path, rgb: u32, alpha: f32, at: Transform) {
+    pub(super) fn faint(&mut self, path: &Path, rgb: u32, alpha: f32, at: Transform) {
         self.fill_with(path, Shader::SolidColor(color(rgb, alpha)), at);
     }
 
@@ -277,11 +293,18 @@ impl Pen {
             .fill_path(path, &paint(shader), FillRule::Winding, at, None);
     }
 
-    fn line(&mut self, path: &Path, rgb: u32, width: f32, at: Transform) {
+    pub(super) fn line(&mut self, path: &Path, rgb: u32, width: f32, at: Transform) {
         self.faint_line(path, rgb, width, 1.0, at);
     }
 
-    fn faint_line(&mut self, path: &Path, rgb: u32, width: f32, alpha: f32, at: Transform) {
+    pub(super) fn faint_line(
+        &mut self,
+        path: &Path,
+        rgb: u32,
+        width: f32,
+        alpha: f32,
+        at: Transform,
+    ) {
         let stroke = Stroke {
             width,
             line_cap: LineCap::Round,
@@ -310,18 +333,11 @@ pub fn draw(pose: &Pose, t: f32, size: u32) -> Vec<u8> {
     let Some(pixels) = Pixmap::new(size.max(1), size.max(1)) else {
         return Vec::new();
     };
-    let mut pen = Pen { pixels };
+    let mut pen = Pen::new(pixels);
     let scale = size as f32 / 512.0;
     let screen = Transform::from_scale(scale, scale).pre_translate(256.0, 256.0);
     pista(&mut pen, pose, t, screen);
-    pen.pixels
-        .pixels()
-        .iter()
-        .flat_map(|p| {
-            let c = p.demultiply();
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        })
-        .collect()
+    pen.finish()
 }
 
 fn pista(pen: &mut Pen, pose: &Pose, t: f32, screen: Transform) {
