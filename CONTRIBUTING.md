@@ -36,14 +36,23 @@ The code is in `src/`, and each file starts with a line that says what it does. 
 1. Add it to [`assets/models.json`](assets/models.json).
 2. Run `scripts/check_models.py`, which compares every name and size with Ollama's library.
 
+## Change the pista
+
+- Its moods are in `src/buddy/mood.rs`, and `src/buddy/draw.rs` draws it. `cargo run --example buddy -- <folder>` saves a picture of every mood.
+- Its lines are in [`assets/buddy/lines.json`](assets/buddy/lines.json). `scripts/voice.py` records them again.
+
+## Add a theme
+
+Themes and backgrounds are in `src/look.rs`. A test checks that the text of every theme can be read.
+
 ## Style
 
 - Simple words in the app, so that beginners understand them.
-- The app stays black. Orange is only used for thin lines.
+- Without other settings, the app is black, and orange is only used for thin lines. Use the colours in `src/theme.rs`, so that every theme works.
 - No browser engine and few new libraries, so that the app stays light.
 
 ## For maintainers: make a release
 
 1. Set the new version in `Cargo.toml`, run `cargo build`, and add a part for it to `CHANGELOG.md`.
 2. Commit and push.
-3. Push a tag with the same version, such as `v0.19.47`. GitHub builds and tests all systems and puts the downloads on the Releases page.
+3. Push a tag with the same version, such as `v0.20.0`. GitHub builds and tests all systems and puts the downloads on the Releases page.

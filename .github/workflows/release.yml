@@ -1,4 +1,4 @@
-# Pushing a tag such as v0.19.47 builds the app for Linux, Windows and macOS and puts it on the
+# Pushing a tag such as v0.20.0 builds the app for Linux, Windows and macOS and puts it on the
 # Releases page. "Run workflow" on the Actions page builds the same downloads without publishing them.
 name: Release
 

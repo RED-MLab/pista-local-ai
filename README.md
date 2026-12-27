@@ -14,7 +14,7 @@
 
 Made by RED-MLab
 
-![A tour of the app: it checks the computer, downloads a model, and answers questions about a document and a picture](docs/demo.gif)
+![A tour of the app: a small pistachio explains what Q4 means, another one shows what the model is thinking about, and the colours change](docs/demo.gif)
 
 </div>
 
@@ -27,15 +27,17 @@ New to local AI? The app installs Ollama for you, looks at your computer, recomm
 - **Easy start:** if Ollama is missing, one click installs it. If it isn't running, the app starts it, and stops it again when you close the app.
 - **Models for your computer:** the app finds your RAM, graphics card, processor and disk, or lets you type them in. It recommends models and labels each one: *Fast*, *Runs well*, *Slow*, *Tight* or *Too big*.
 - **More than 120 downloads:** from tiny models for 4 GB laptops to 120B models for workstations, for chat, code, education and pictures. You can also install any other model from Ollama's library or Hugging Face by its name.
+- **A little helper:** a pista in the corner explains what the mouse is on, gives tips and talks. Another one shows what the model is doing: reading, calculating, writing code or having an idea. Both can be switched off.
+- **Your own look:** 10 themes, backgrounds or your own picture, colours, text size, your photo, and symbols for projects.
 - **Documents:** add PDF, Word, LibreOffice, PowerPoint, text and code files. They work with every model. For long documents, the app picks the parts that fit your question.
 - **Pictures:** ask about photos and screenshots with models that can see. If yours can't, the app tells you which one can.
 - **Projects:** keep chats about one topic together, with instructions and documents that all of them know.
 - **Modes and tones:** *Normal*, *Code* and *Education*, and a tone that you pick or write yourself.
 - **Thinking:** let models that can reason think before they answer, and read their thoughts.
-- **Better answers:** change a message, get another answer, set the creativity and how much the model keeps in mind.
+- **Better answers:** tell the app about you once, change a message, get another answer, set the creativity and how much the model keeps in mind.
 - **Order in your chats:** search all messages, pin chats, copy them, or save them as Markdown files.
 - **Help everywhere:** a guide (F1), small info boxes, and examples to start with.
-- **Light:** native code without a browser inside. It uses little memory, so the rest is free for the model.
+- **Light:** native code without a browser inside. It uses about 30 MB of memory, even with the animations, so the rest is free for the model.
 
 ## Screenshots
 
@@ -43,9 +45,11 @@ These pictures and the tour above show example chats. Real answers depend on you
 
 | | |
 |---|---|
-| ![A question about a picture of food](docs/chat.png) | ![A question about a PDF](docs/document.png) |
-| ![The Models page with this computer's hardware and recommended models](docs/models.png) | ![A project with its instructions, documents and chats](docs/project.png) |
-| ![The start page with ideas to begin with](docs/start.png) | ![The guide for people who are new to local AI](docs/guide.png) |
+| ![The model is thinking, with an own picture in the background](docs/chat.png) | ![The pista in the corner explains what Q4 means](docs/helper.png) |
+| ![The settings for themes, colours and backgrounds](docs/look.png) | ![The Models page with this computer's hardware and recommended models](docs/models.png) |
+| ![A project with its symbol, instructions and chats](docs/project.png) | ![The chapter of the guide about the look of the app](docs/guide.png) |
+
+![The same chat in nine themes](docs/themes.jpg)
 
 ## Requirements
 
@@ -156,7 +160,9 @@ The guide in the app (F1) explains everything step by step. In short:
 
 **Projects.** Click the folder with the plus to make one. Its page has room for instructions and documents, and every chat in the project uses them.
 
-**Settings.** Click the gear next to your name.
+**Settings.** Click the gear next to your name. *You* has your name, your photo and what the model should know about you. *Look* has the themes and backgrounds. *Pista* switches the two helpers and the voice on or off. *Answers* has the tone, the creativity and the memory of the model.
+
+**Symbols.** Point at a project, click the three dots and pick *Change symbol*.
 
 On a Mac, press Cmd instead of Ctrl.
 
@@ -208,4 +214,4 @@ Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING
 
 Pista Local AI is released under the [MIT License](LICENSE).
 
-It includes the fonts [Inter](https://rsms.me/inter/) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) and icons from [Lucide](https://lucide.dev). Their licenses are in [`assets/fonts/`](assets/fonts).
+It includes the fonts [Inter](https://rsms.me/inter/) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) and icons from [Lucide](https://lucide.dev). Their licenses are in [`assets/fonts/`](assets/fonts). The voice of the pista is an original one, made with the open speech model [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) and then changed. [`scripts/voice.py`](scripts/voice.py) shows how.

@@ -2,9 +2,31 @@
 
 What changed in each version of Pista Local AI. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## v0.20.0
 
-- Runs on macOS 14 and newer, on Macs with an Apple chip and with Intel. It finds the memory and the chip, installs Ollama without a password, and uses Cmd for the shortcuts.
+### Two little pistas
+
+- One above the message box shows what the model is doing: loading, reading, looking at a picture, thinking and writing. While it thinks, the pista follows the thoughts: numbers, code, a plan, doubts or an idea.
+- One in the corner explains whatever the mouse is on, gives tips about models, and recommends one for this computer. It talks with its own voice. It can be muted, or sent away.
+
+### Your own look
+
+- 10 themes, two of them light, and 10 colours for the outlines.
+- Backgrounds: pistachios, stars, a glow, waves, dots, a grid, or your own picture.
+- A photo of you, and 70 symbols or your own pictures for projects.
+- Bigger or smaller text and buttons.
+- *About you*: a few sentences that every answer keeps in mind.
+- The settings have tabs, and the guide has a chapter about all of this.
+
+### macOS
+
+- Runs on macOS 14 and newer, on Macs with an Apple chip and with Intel. It finds the memory and the chip, installs Ollama without a password, and uses Cmd for the shortcuts. Thanks to [@hwbates](https://github.com/hwbates)!
+
+### Better
+
+- The fonts that come with the app are really used now, so that text and icons look the same on every computer. Thanks to [@hwbates](https://github.com/hwbates) again!
+- Pictures scroll and move faster.
+- In a narrow window, all menus below the message box stay readable.
 
 ## v0.19.47
 
