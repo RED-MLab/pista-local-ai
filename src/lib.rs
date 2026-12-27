@@ -1,6 +1,7 @@
 //! A light, native chat app for local AI models, which run in Ollama.
 
 pub mod app;
+pub mod buddy;
 pub mod catalog;
 pub mod chat;
 pub mod downloads;
