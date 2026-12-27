@@ -588,6 +588,7 @@ impl Engine {
                     image.opacity,
                     _pixels,
                     transform,
+                    _clip_bounds,
                     clip_mask,
                 );
             }

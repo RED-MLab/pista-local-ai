@@ -1,4 +1,4 @@
-# The software renderer of Iced 0.14, with two changes that make scrolling several times faster.
+# The software renderer of Iced 0.14, with changes that make scrolling and moving pictures faster.
 # Search for "Pista Local AI" in src/ to find them. Everything else is the original (MIT).
 
 [package]

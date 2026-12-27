@@ -289,13 +289,41 @@ impl Layer {
             &previous.images,
             &current.images,
             |image| vec![image.bounds().expand(1.0)],
-            Image::eq,
+            same_image,
         );
 
         damage.extend(text);
         damage.extend(primitives);
         damage.extend(images);
         damage
+    }
+}
+
+/// Whether two images look the same. The original also compares every pixel, but each handle has its
+/// own id. Changed for Pista Local AI.
+fn same_image(a: &Image, b: &Image) -> bool {
+    match (a, b) {
+        (
+            Image::Raster {
+                image: image_a,
+                bounds: bounds_a,
+                clip_bounds: clip_a,
+            },
+            Image::Raster {
+                image: image_b,
+                bounds: bounds_b,
+                clip_bounds: clip_b,
+            },
+        ) => {
+            image_a.handle.id() == image_b.handle.id()
+                && bounds_a == bounds_b
+                && clip_a == clip_b
+                && image_a.filter_method == image_b.filter_method
+                && image_a.rotation == image_b.rotation
+                && image_a.border_radius == image_b.border_radius
+                && image_a.opacity == image_b.opacity
+        }
+        _ => a == b,
     }
 }
 
