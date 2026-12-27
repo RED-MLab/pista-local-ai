@@ -71,7 +71,13 @@ mod tests {
         guide.open(999);
         assert_eq!(guide.current, 2);
         // The info boxes of the app link to these.
-        for title in ["First steps", "Projects", "Documents", "Pictures"] {
+        for title in [
+            "First steps",
+            "Projects",
+            "Documents",
+            "Pictures",
+            "Make it yours",
+        ] {
             assert!(guide.find(title).is_some(), "{title}");
         }
     }

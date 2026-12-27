@@ -95,6 +95,49 @@ Some models can **think** before they answer. They have a small brain icon. Turn
 
 Thinking helps with maths, logic and hard questions, but it can take minutes on a laptop. For simple questions, leave it off. Below the answer you can open what the model thought.
 
+# Make it yours
+
+Open the settings with the gear next to your name, and click **Look**. Every click shows the result at once. *Save* keeps it, and *Cancel* brings the old look back.
+
+- **Theme:** ten sets of colours. Eight are dark. *Cream* and *Snow* are light, which is easier to read in a sunny room.
+- **Colour of the outlines:** the thin lines around what matters.
+- **Background:** plain, a quiet pattern, or your own picture.
+- **Size of everything:** bigger text for tired eyes, or smaller to see more.
+
+**Four looks to try**
+
+- **Night sky:** *Midnight* with *Stars*
+- **Coffee break:** *Coffee* with *Glow* and yellow outlines
+- **Hacker:** *Terminal* with *Grid*
+- **Pista garden:** *Cream* with *Pistachios* and green outlines
+
+**Your own picture.** Calm pictures work best, such as a sky, a forest or a wall. If the text is hard to read, let the theme cover more of it, for example 80%.
+
+**Your photo and your name.** They are under *You* in the settings. The photo is shown next to your messages. The model can't see it.
+
+**About you.** Write what every answer should keep in mind: "I'm a nurse. I speak Urdu and English. Keep it short." Two or three sentences are best, because the model reads them each time.
+
+**Symbols for projects.** Point at a project in the list, click the three dots and pick *Change symbol*. There are 70, or use a picture, such as a logo.
+
+# Meet the pistas
+
+**The one in the corner** is a helper. Let the mouse rest on something, and it explains what that is for. When nothing happens for a while, it has a tip. Click it to hear more. It is quiet while an answer is written.
+
+- The small loudspeaker in its bubble turns the voice off and on.
+- *Hide Pista* sends it away. It comes back in the settings, under *Pista*.
+
+What it says is written into the app. It is not an AI, it doesn't listen, and it doesn't know what you write.
+
+**The one above the message box** shows what the model is doing:
+
+- Lifting weights: the model is loaded into the memory
+- With a letter: it reads your message or your documents
+- With a magnifying glass: it looks at your picture
+- With a thought bubble: it thinks. With numbers, code, a list or question marks, that is what it is thinking about.
+- With a pencil: it writes the answer
+
+You can switch it off in the settings too.
+
 # If something doesn't work
 
 **The answers are slow.** Pick a smaller model, close other apps, start a new chat, and turn off *Think*. A laptop is also faster when it is plugged in.
@@ -106,6 +149,8 @@ Thinking helps with maths, logic and hard questions, but it can take minutes on 
 **The model forgot the beginning.** In long chats, the oldest messages fall out of its memory. Raise the *Memory of the model*, or start a new chat with a short summary.
 
 **It doesn't know the news.** A model only knows what it learned before it was made, and it can't look into the internet.
+
+**The pista has no voice.** Look at *Voice* in the settings under *Pista*, and at the volume of the computer. On Linux, one of PipeWire, PulseAudio or ALSA must be installed.
 
 **Ollama doesn't start.** Restart the computer and open the app again. If that doesn't help, install Ollama again from [ollama.com](https://ollama.com/download).
 

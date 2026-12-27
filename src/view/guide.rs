@@ -2,7 +2,7 @@
 
 use super::{chat, labelled};
 use crate::{
-    app::{App, Message, Page},
+    app::{App, Message, Page, Tab},
     catalog::Shelf,
     theme::{self, Icon},
 };
@@ -45,6 +45,16 @@ pub fn view(app: &App) -> Element<'_, Message> {
             labelled(Icon::Plus, "New chat")
                 .style(theme::choice(true))
                 .on_press(Message::Open(Page::New)),
+        ),
+        "Make it yours" => Some(
+            labelled(Icon::Palette, "Change the look")
+                .style(theme::choice(true))
+                .on_press(Message::OpenSettingsAt(Tab::Look)),
+        ),
+        "Meet the pistas" => Some(
+            labelled(Icon::Settings, "Settings for them")
+                .style(theme::choice(true))
+                .on_press(Message::OpenSettingsAt(Tab::Pista)),
         ),
         _ => None,
     };
