@@ -42,7 +42,6 @@ pub enum Mouth {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Prop {
     None,
-    Book,
     Laptop,
     Pencil,
     Checklist,
@@ -571,58 +570,6 @@ fn arm(pen: &mut Pen, side: f32, hand: (f32, f32), body: Transform) {
 /// Things that the hands are in front of.
 fn held(pen: &mut Pen, pose: &Pose, t: f32, at: &impl Fn(f32, f32) -> Transform) {
     match pose.prop {
-        Prop::Book => {
-            let at = at(0.0, 110.0);
-            for side in [-1.0, 1.0] {
-                let page = |far: f32, high: f32| {
-                    path(&format!(
-                        "M0,{0} Q{1},{2} {3},{0} L{3},{4} Q{1},{5} 0,{4} Z",
-                        -52.0 - high,
-                        side * far * 0.5,
-                        -74.0 - high,
-                        side * far,
-                        44.0 - high,
-                        22.0 - high
-                    ))
-                };
-                pen.fill(&page(122.0, -8.0), ORANGE, at);
-                pen.fill(&page(112.0, 0.0), PAPER, at);
-                for i in 0..3 {
-                    let y = -36.0 + i as f32 * 22.0;
-                    pen.line(
-                        &path(&format!(
-                            "M{},{} Q{},{} {},{}",
-                            side * 20.0,
-                            y - 3.0,
-                            side * 56.0,
-                            y - 14.0,
-                            side * 92.0,
-                            y - 2.0
-                        )),
-                        0xb7_ad_95,
-                        6.0,
-                        at,
-                    );
-                }
-            }
-            // A page turns now and then.
-            let turn = (t % 2.8) / 0.7;
-            if turn < 1.0 {
-                let x = 112.0 * (turn * PI).cos();
-                let lift = 26.0 * (turn * PI).sin();
-                let page = path(&format!(
-                    "M0,-52 Q{},{} {x},{} L{x},{} Q{},{} 0,44 Z",
-                    x * 0.5,
-                    -74.0 - lift,
-                    -52.0 - lift,
-                    44.0 - lift,
-                    x * 0.5,
-                    22.0 - lift
-                ));
-                pen.fill(&page, WHITE, at);
-                pen.line(&page, 0xd8_ce_b4, 3.0, at);
-            }
-        }
         Prop::Checklist => {
             let at = at(0.0, 96.0);
             pen.fill(&boxed(-72.0, -86.0, 144.0, 176.0, 14.0), 0x9a_6b_3c, at);
@@ -959,12 +906,12 @@ mod tests {
     fn poses_blend_without_jumps() {
         let next = Pose {
             y: -50.0,
-            prop: Prop::Book,
+            prop: Prop::Laptop,
             ..Pose::default()
         };
         assert_eq!(Pose::default().towards(next, 1.0), next);
         let half = Pose::default().towards(next, 0.5);
         assert_eq!(half.y, -25.0);
-        assert!(half.extra < 0.01, "the book starts small");
+        assert!(half.extra < 0.01, "the laptop starts small");
     }
 }

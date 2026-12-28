@@ -557,7 +557,7 @@ fn messages(app: &App, id: Id) -> Element<'_, Message> {
             });
         }
     }
-    // The pista above the input shows the same.
+    // The worker shows the same.
     if let Some(job) = job.filter(|j| j.phase != Phase::Writing && !app.settings.worker) {
         list = list.push(progress(job));
     }

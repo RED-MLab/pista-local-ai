@@ -177,7 +177,7 @@ pub enum Message {
     WindowScale(f32),
     WindowFocus(bool),
     Helper(helper::Event),
-    /// The pista above the input has danced enough.
+    /// The worker has been happy long enough.
     CheerOver,
     SettingsName(String),
     SettingsMode(Mode),

@@ -119,24 +119,25 @@ Open the settings with the gear next to your name, and click **Look**. Every cli
 
 **Symbols for projects.** Point at a project in the list, click the three dots and pick *Change symbol*. There are 70, or use a picture, such as a logo.
 
-# Meet the pistas
+# Pista and the worker
 
-**The one in the corner** is a helper. Let the mouse rest on something, and it explains what that is for. When nothing happens for a while, it has a tip. Click it to hear more. It is quiet while an answer is written.
+**The pista in the corner** is a helper. Let the mouse rest on something, and it explains what that is for. When nothing happens for a while, it has a tip. Click it to hear more. It is quiet while an answer is written.
 
 - The small loudspeaker in its bubble turns the voice off and on.
 - *Hide Pista* sends it away. It comes back in the settings, under *Pista*.
 
 What it says is written into the app. It is not an AI, it doesn't listen, and it doesn't know what you write.
 
-**The one above the message box** shows what the model is doing:
+**The worker next to the send button** shows in its small think bubble what the model is doing:
 
-- Lifting weights: the model is loaded into the memory
-- With a letter: it reads your message or your documents
-- With a magnifying glass: it looks at your picture
-- With a thought bubble: it thinks. With numbers, code, a list or question marks, that is what it is thinking about.
-- With a pencil: it writes the answer
+- A bar that fills up: the model is loaded into the memory
+- Lines of text: it reads your message or your documents
+- An eye: it looks at your picture
+- Three dots: it thinks. Maths signs, code, a list, a question mark or a light bulb show what it is thinking about.
+- A pen: it writes the answer
+- A check mark: it is done
 
-You can switch it off in the settings too.
+Under *Pista* in the settings, you can choose another worker: a robot, a professor, an alien, a space suit, a brain or a simple symbol. *No worker* sends it home.
 
 # If something doesn't work
 

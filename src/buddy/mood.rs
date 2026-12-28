@@ -153,9 +153,6 @@ impl Mood {
                 // The eyes go along the lines and jump back.
                 look: ((t % 1.4) / 1.4 * 1.6 - 0.8, 0.95),
                 tilt: 1.5 * wave(4.2),
-                left: (-104.0, 128.0),
-                right: (104.0, 128.0),
-                prop: Prop::Book,
                 mouth: Mouth::Flat,
                 ..breath
             },

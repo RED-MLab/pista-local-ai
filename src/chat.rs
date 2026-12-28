@@ -118,7 +118,7 @@ pub struct Job {
     pub started: Instant,
     /// How much of long documents was sent.
     pub read: Option<String>,
-    /// What the pista above the input does, and since when.
+    /// What the worker next to the send button does, and since when.
     pub mood: Mood,
     pub mood_since: Instant,
     /// Stops the work when it is dropped.

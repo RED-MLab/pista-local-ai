@@ -14,7 +14,7 @@
 
 Made by RED-MLab
 
-![A tour of the app: a small pistachio explains what Q4 means, another one shows what the model is thinking about, and the colours change](docs/demo.gif)
+![A tour of the app: a small pistachio explains what Q4 means, a small worker shows what the model is thinking about, and the colours change](docs/demo.gif)
 
 </div>
 
@@ -27,7 +27,8 @@ New to local AI? The app installs Ollama for you, looks at your computer, recomm
 - **Easy start:** if Ollama is missing, one click installs it. If it isn't running, the app starts it, and stops it again when you close the app.
 - **Models for your computer:** the app finds your RAM, graphics card, processor and disk, or lets you type them in. It recommends models and labels each one: *Fast*, *Runs well*, *Slow*, *Tight* or *Too big*.
 - **More than 120 downloads:** from tiny models for 4 GB laptops to 120B models for workstations, for chat, code, education and pictures. You can also install any other model from Ollama's library or Hugging Face by its name.
-- **A little helper:** a pista in the corner explains what the mouse is on, gives tips and talks. Another one shows what the model is doing: reading, calculating, writing code or having an idea. Both can be switched off.
+- **A little helper:** a pista in the corner explains what the mouse is on, gives tips and talks. It can be muted or switched off.
+- **A small worker:** next to the send button, it shows in its think bubble what the model is doing: reading, calculating, writing code or having an idea. Choose one of six, or none.
 - **Your own look:** 10 themes, backgrounds or your own picture, colours, text size, your photo, and symbols for projects.
 - **Documents:** add PDF, Word, LibreOffice, PowerPoint, text and code files. They work with every model. For long documents, the app picks the parts that fit your question.
 - **Pictures:** ask about photos and screenshots with models that can see. If yours can't, the app tells you which one can.
@@ -160,7 +161,7 @@ The guide in the app (F1) explains everything step by step. In short:
 
 **Projects.** Click the folder with the plus to make one. Its page has room for instructions and documents, and every chat in the project uses them.
 
-**Settings.** Click the gear next to your name. *You* has your name, your photo and what the model should know about you. *Look* has the themes and backgrounds. *Pista* switches the two helpers and the voice on or off. *Answers* has the tone, the creativity and the memory of the model.
+**Settings.** Click the gear next to your name. *You* has your name, your photo and what the model should know about you. *Look* has the themes and backgrounds. *Pista* has the helper, its voice and the six workers. *Answers* has the tone, the creativity and the memory of the model.
 
 **Symbols.** Point at a project, click the three dots and pick *Change symbol*.
 
@@ -214,4 +215,4 @@ Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING
 
 Pista Local AI is released under the [MIT License](LICENSE).
 
-It includes the fonts [Inter](https://rsms.me/inter/) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) and icons from [Lucide](https://lucide.dev). Their licenses are in [`assets/fonts/`](assets/fonts). The voice of the pista is an original one, made with the open speech model [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) and then changed. [`scripts/voice.py`](scripts/voice.py) shows how.
+It includes the fonts [Inter](https://rsms.me/inter/) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) and icons from [Lucide](https://lucide.dev). Their licenses are in [`assets/fonts/`](assets/fonts). The voice of the pista is an original one, made with the open speech models [Pocket TTS](https://huggingface.co/kyutai/pocket-tts) by Kyutai ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and [Supertonic](https://huggingface.co/Supertone/supertonic-2) by Supertone, and then changed. [`scripts/voice.py`](scripts/voice.py) shows how.

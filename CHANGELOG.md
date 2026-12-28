@@ -4,10 +4,10 @@ What changed in each version of Pista Local AI. Versions follow [semantic versio
 
 ## v0.20.0
 
-### Two little pistas
+### Two little helpers
 
-- One above the message box shows what the model is doing: loading, reading, looking at a picture, thinking and writing. While it thinks, the pista follows the thoughts: numbers, code, a plan, doubts or an idea.
-- One in the corner explains whatever the mouse is on, gives tips about models, and recommends one for this computer. It talks with its own voice. It can be muted, or sent away.
+- A small worker next to the send button shows in its think bubble what the model is doing: loading, reading, looking at a picture, thinking and writing. The bubble follows the thoughts: numbers, code, a plan, doubts or an idea. There are six workers to choose from.
+- A pista in the corner explains whatever the mouse is on, gives tips about models, and recommends one for this computer. It talks with its own voice. It can be muted, or sent away.
 
 ### Your own look
 

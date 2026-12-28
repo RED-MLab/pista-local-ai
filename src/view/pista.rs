@@ -1,4 +1,4 @@
-//! The two pistas on the screen: the helper in the corner and the one above the input.
+//! The two figures on the screen: the pista in the corner and the worker next to the send button.
 
 use super::icon_button;
 use crate::{
@@ -130,7 +130,7 @@ fn doing(job: &Job) -> String {
     }
 }
 
-/// The pista above the input, while the model works and a moment after that.
+/// The worker next to the send button, while the model works and a moment after that.
 pub fn worker(app: &App) -> Option<Element<'_, Message>> {
     if !app.settings.worker {
         return None;

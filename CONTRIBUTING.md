@@ -39,6 +39,7 @@ The code is in `src/`, and each file starts with a line that says what it does. 
 ## Change the pista
 
 - Its moods are in `src/buddy/mood.rs`, and `src/buddy/draw.rs` draws it. `cargo run --example buddy -- <folder>` saves a picture of every mood.
+- The workers next to the send button are in `src/buddy/worker.rs`, and `cargo run --example worker -- <folder>` saves their pictures.
 - Its lines are in [`assets/buddy/lines.json`](assets/buddy/lines.json). `scripts/voice.py` records them again.
 
 ## Add a theme

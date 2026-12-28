@@ -51,7 +51,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
                 .style(theme::choice(true))
                 .on_press(Message::OpenSettingsAt(Tab::Look)),
         ),
-        "Meet the pistas" => Some(
+        "Pista and the worker" => Some(
             labelled(Icon::Settings, "Settings for them")
                 .style(theme::choice(true))
                 .on_press(Message::OpenSettingsAt(Tab::Pista)),

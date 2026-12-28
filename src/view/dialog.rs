@@ -547,7 +547,7 @@ fn buddies<'a>(app: &'a App, edit: &'a EditSettings) -> Column<'a, Message> {
         ),
         field(
             app,
-            "set_buddies",
+            "set_worker",
             "Worker next to the send button",
             "Shows in its think bubble what the model is doing: loading, reading, thinking, \
              calculating, writing code and more.",

@@ -15,10 +15,10 @@ use tiny_skia::{Pixmap, Transform};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Worker {
-    #[default]
     Robot,
     Professor,
     Alien,
+    #[default]
     Suit,
     Brain,
     Ring,
@@ -179,11 +179,11 @@ pub fn draw(worker: Worker, mood: Mood, ink: Ink, t: f32, size: u32) -> Vec<u8> 
     // The ground is at 0, and a figure is about 300 high and 260 wide.
     match worker {
         Worker::Robot => robot(&mut pen, &act, body),
-        Worker::Professor => professor(&mut pen, &act, body),
+        Worker::Professor => professor(&mut pen, &act, body.pre_scale(0.93, 0.93)),
         Worker::Alien => alien(&mut pen, &act, t, body),
         Worker::Suit => suit(&mut pen, &act, body),
         Worker::Brain => brain(&mut pen, &act, body),
-        Worker::Ring => ring(&mut pen, &act, t, body),
+        Worker::Ring => ring(&mut pen, &act, t, body.pre_scale(0.93, 0.93)),
     }
 
     bubble(&mut pen, mood, ink, t, screen);
@@ -286,10 +286,10 @@ fn professor(pen: &mut Pen, act: &Act, at: Transform) {
     // Wild white hair on both sides of a big head.
     for side in [-1.0, 1.0] {
         for (x, y, r) in [
-            (112.0, -196.0, 34.0),
-            (120.0, -232.0, 30.0),
-            (104.0, -164.0, 28.0),
-            (100.0, -264.0, 24.0),
+            (102.0, -196.0, 32.0),
+            (108.0, -232.0, 28.0),
+            (98.0, -164.0, 26.0),
+            (94.0, -264.0, 24.0),
         ] {
             pen.fill(&oval(side * x, y, r, r), 0xe6_e9_f0, at);
         }
@@ -467,7 +467,7 @@ fn ring(pen: &mut Pen, act: &Act, t: f32, at: Transform) {
 fn bubble(pen: &mut Pen, mood: Mood, ink: Ink, t: f32, screen: Transform) {
     // It appears again with every new sign.
     let grown =
-        0.3 + 0.7 * smooth(t / 0.22) + 0.12 * (smooth(t / 0.22) * (1.0 - smooth((t - 0.2) / 0.2)));
+        0.3 + 0.7 * smooth(t / 0.22) + 0.05 * (smooth(t / 0.22) * (1.0 - smooth((t - 0.2) / 0.2)));
     let float = 5.0 * (t * 2.1).sin();
     for (x, y, r) in [(-34.0, -26.0, 13.0), (-62.0, -54.0 + float * 0.5, 20.0)] {
         pen.fill(&oval(x, y, r, r), ink.paper, screen);
@@ -476,7 +476,7 @@ fn bubble(pen: &mut Pen, mood: Mood, ink: Ink, t: f32, screen: Transform) {
     let at = screen
         .pre_translate(-128.0, -150.0 + float)
         .pre_scale(grown, grown);
-    let cloud = boxed(-116.0, -86.0, 232.0, 172.0, 84.0);
+    let cloud = boxed(-110.0, -82.0, 220.0, 164.0, 80.0);
     pen.fill(&cloud, ink.paper, at);
     pen.line(&cloud, ink.edge, 9.0, at);
 
@@ -594,5 +594,42 @@ fn bubble(pen: &mut Pen, mood: Mood, ink: Ink, t: f32, screen: Transform) {
                 pen.fill(&oval(x, -16.0 * up, 16.0, 16.0), c, at);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INK: Ink = Ink {
+        paper: 0x1e_1e_21,
+        edge: 0x8a_8a_92,
+        sign: ORANGE,
+    };
+
+    #[test]
+    fn every_worker_moves_and_fits_into_its_picture() {
+        for worker in Worker::ALL {
+            for mood in Mood::ALL {
+                let picture = |t| draw(worker, mood, INK, t, 96);
+                let first = picture(0.5);
+                assert_eq!(first.len(), 96 * 96 * 4);
+                assert_ne!(first, picture(0.8), "{worker} stands still in {mood:?}");
+                // Nothing is cut off at the sides. The feet may touch the ground.
+                for t in [0.1, 0.25, 0.6, 1.1, 1.9] {
+                    let picture = picture(t);
+                    let empty = |x: usize, y: usize| picture[(y * 96 + x) * 4 + 3] < 90;
+                    let free = (0..96).all(|i| empty(0, i) && empty(95, i) && empty(i, 0));
+                    assert!(free, "{worker} is cut off in {mood:?} at {t}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_bubble_shows_the_work() {
+        let picture = |mood| draw(Worker::Suit, mood, INK, 1.0, 96);
+        assert_ne!(picture(Mood::Counting), picture(Mood::Coding));
+        assert_ne!(picture(Mood::Thinking), picture(Mood::Puzzled));
     }
 }
